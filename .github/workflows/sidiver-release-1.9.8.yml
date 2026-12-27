@@ -53,3 +53,4 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node tools/publish-release.mjs --publish
+# trigger run
