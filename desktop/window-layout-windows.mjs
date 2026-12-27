@@ -83,6 +83,7 @@ function loadWin32() {
   const koffi = createRequire(import.meta.url)('koffi')
   const user32 = koffi.load('user32.dll')
   const dwmapi = koffi.load('dwmapi.dll')
+  const kernel = koffi.load('kernel32.dll')
   return {
     getTopWindow: user32.func('uintptr_t GetTopWindow(uintptr_t)'),
     getWindow: user32.func('uintptr_t GetWindow(uintptr_t, uint32_t)'),
@@ -100,6 +101,9 @@ function loadWin32() {
     getWindowDwm: dwmapi.func('int32_t DwmGetWindowAttribute(uintptr_t, uint32_t, void *, uint32_t)'),
     showWindow: user32.func('int ShowWindow(uintptr_t, int)'),
     setWindowPos: user32.func('int SetWindowPos(uintptr_t, intptr_t, int, int, int, int, uint32_t)'),
+    openProcess: kernel.func('void *OpenProcess(uint32_t, int, uint32_t)'),
+    queryProcessImage: kernel.func('int QueryFullProcessImageNameW(void *, uint32_t, void *, _Inout_ uint32_t *)'),
+    closeHandle: kernel.func('int CloseHandle(void *)'),
   }
 }
 
@@ -121,6 +125,24 @@ function readDwmRect(api, hwnd) {
   const right = buf.readInt32LE(8)
   const bottom = buf.readInt32LE(12)
   return right > left && bottom > top ? { left, top, right, bottom } : null
+}
+
+function readProcessName(api, pid) {
+  if (!api?.openProcess || !api?.queryProcessImage || !api?.closeHandle) return ''
+  const handle = api.openProcess(0x1000, 0, pid) // PROCESS_QUERY_LIMITED_INFORMATION
+  if (!handle) return ''
+  try {
+    const path = Buffer.alloc(65536)
+    const length = [path.length / 2]
+    if (!api.queryProcessImage(handle, 0, path, length)) return ''
+    return path.toString('utf16le', 0, length[0] * 2).split('\\').pop().replace(/\.exe$/i, '')
+  } catch {
+    return ''
+  } finally {
+    try {
+      api.closeHandle(handle)
+    } catch {}
+  }
 }
 
 export function createWindowsLayoutApi({ screen = null, win32 = null, ownPid = process.pid } = {}) {
@@ -163,7 +185,7 @@ export function createWindowsLayoutApi({ screen = null, win32 = null, ownPid = p
     return windowPid(ref.hwnd) === ref.pid
   }
 
-  function collect() {
+  function collect({ includeApp = false } = {}) {
     const w = ensure()
     if (closed) return []
     const windows = []
@@ -198,7 +220,9 @@ export function createWindowsLayoutApi({ screen = null, win32 = null, ownPid = p
         if (!rects) continue
         const rect = physicalRectToDipRect(screen, rects.visible)
         if (!rect || rect.width < MIN_DIP_WIDTH || rect.height < MIN_DIP_HEIGHT) continue
-        windows.push({ id: key, pid, hwnd, rect, title })
+        const entry = { id: key, pid, hwnd, rect, title }
+        if (includeApp) entry.app = readProcessName(w, pid)
+        windows.push(entry)
       } finally {
         hwnd = next
       }
@@ -229,14 +253,15 @@ export function createWindowsLayoutApi({ screen = null, win32 = null, ownPid = p
     windowTarget(window) {
       return `${window.id}:${window.pid}`
     },
-    onScreenWindows() {
-      return collect().map(({ id, pid, rect, title }) => ({
+    onScreenWindows(options = {}) {
+      return collect(options).map(({ id, pid, rect, title, app }) => ({
         id,
         pid,
         layer: 0,
         alpha: 1,
         rect: { ...rect },
         title,
+        ...(options?.includeApp ? { app: app || title } : {}),
       }))
     },
     createApplication(pid) {

@@ -223,7 +223,7 @@ export function createMacStart({ call, show, getCaps, listen, practice }) {
         '官方密钥选 API Key。有自己的服务地址选自定义端点。', 'Usa una clave oficial, inicia sesión o conecta tu servidor.')
       if (!intro.hidden) {
         if (!$('macSky').dataset.drawn) {
-          paint($('macSky'), 'sea')
+          paint($('macSky'), 'mono')
           $('macSky').dataset.drawn = 'yes'
         }
         display(restoring ? pages.indexOf('access') : Math.max(0, pages.indexOf(localStorage.getItem(progressKey))))

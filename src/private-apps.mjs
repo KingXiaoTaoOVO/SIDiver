@@ -43,3 +43,38 @@ export function isPrivateApp(list, appName) {
   }
   return false
 }
+
+/**
+ * Collect visible window rectangles that belong to private apps so every
+ * capture can black them out even when another app has focus. Matches the
+ * process/bundle name first and only falls back to the window title when the
+ * platform did not expose an app identity.
+ */
+export function privateWindowRects(windows, list, excludePid = null) {
+  const apps = normalizePrivateApps(list)
+  if (!apps.length || !Array.isArray(windows)) return []
+  const out = []
+  const seen = new Set()
+  for (const win of windows) {
+    if (!win || !win.rect || !validWindowRect(win.rect)) continue
+    if (excludePid != null && win.pid === excludePid) continue
+    if (Number.isFinite(win.alpha) && win.alpha <= 0.01) continue
+    const app = cleanEntry(win.app || win.processName || win.owner)
+    const title = cleanEntry(win.title)
+    if (!app && !title) continue
+    if (!isPrivateApp(apps, app || title)) continue
+    const key = [win.rect.x, win.rect.y, win.rect.width, win.rect.height].join(',')
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push({ ...win.rect, app: app || title })
+  }
+  return out
+}
+
+function validWindowRect(rect) {
+  return (
+    [rect?.x, rect?.y, rect?.width, rect?.height].every(Number.isFinite) &&
+    rect.width > 0 &&
+    rect.height > 0
+  )
+}

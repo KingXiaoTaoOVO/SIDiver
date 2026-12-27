@@ -720,3 +720,46 @@ test('3A-2: maskScreenRect and snapshotWithMeta map padded masks back to screen 
     assert.ok(m.x + m.width >= raw.x + raw.width && m.y + m.height >= raw.y + raw.height)
   }
 })
+
+test('snapshotWithMeta paints background private-app windows opaque and maps them into AX maskRects', async () => {
+  const bounds = { x: 0, y: 0, width: 640, height: 480 }
+  const display = { id: 42, bounds, size: { width: 640, height: 480 } }
+  const panel = { getBounds: () => ({ x: 10, y: 10, width: 40, height: 30 }) }
+  const source = Buffer.alloc(bounds.width * bounds.height * 4, 66)
+  const frame = {
+    isEmpty: () => false,
+    getSize: () => display.size,
+    toBitmap: () => Buffer.from(source),
+  }
+  let painted = null
+  const platform = {
+    desktopCapturer: {
+      getSources: async () => [{ display_id: '42', thumbnail: frame }],
+    },
+    nativeImage: {
+      createFromBitmap(pixels, { width, height }) {
+        painted = { pixels, width, height }
+        return { toJPEG: () => Buffer.from('masked') }
+      },
+    },
+    screen: { getAllDisplays: () => [display] },
+  }
+  const result = await snapshotWithMeta(
+    platform,
+    { display, assertDisplay() {} },
+    panel,
+    null,
+    new AbortController().signal,
+    false,
+    { privateMasks: [{ x: 100, y: 100, width: 100, height: 50 }] },
+  )
+  assert.equal(painted.width, 640)
+  const pixel = (x, y) => painted.pixels[4 * (x + y * painted.width)]
+  assert.equal(pixel(150, 125), 17)
+  assert.equal(pixel(150, 125 + 4), 17)
+  assert.equal(pixel(10, 10), 239)
+  assert.equal(pixel(200, 125), 66)
+  assert.equal(pixel(150, 95), 66)
+  assert(result.maskRects.some((r) => r.x === 100 && r.y === 100 && r.width === 100 && r.height === 50))
+  assert.equal(result.frame, 'data:image/jpeg;base64,' + Buffer.from('masked').toString('base64'))
+})

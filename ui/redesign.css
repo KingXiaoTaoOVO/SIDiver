@@ -1197,9 +1197,9 @@ html[data-theme='glass'] #launchPresets button[aria-pressed='true'] {
   background-color: #111110 !important;
   color: #ffffff !important;
 }
-html[data-theme='glass'] #launchStart,
-html[data-theme='glass'] #launchAudio #voiceTry,
-html[data-theme='glass'] #launchTrial #trialStartPreview {
+html[data-theme='glass'] #launchStart:not([hidden]),
+html[data-theme='glass'] #launchAudio #voiceTry:not([hidden]),
+html[data-theme='glass'] #launchTrial #trialStartPreview:not([hidden]) {
   display: inline-flex !important;
   align-items: center;
   justify-content: center;
@@ -1211,7 +1211,7 @@ html[data-theme='glass'] #launchTrial #trialStartPreview {
   border-radius: 8px !important;
   font-size: 12.5px;
 }
-html[data-theme='glass'] #launchAudio #voiceTry {
+html[data-theme='glass'] #launchAudio #voiceTry:not([hidden]) {
   display: flex !important;
   width: fit-content !important;
   min-width: 196px;
@@ -2848,14 +2848,14 @@ html[data-theme='glass'] #workflowsPanel .wfActions .solid {
 }
 
 /* ── Inline status / approval / feedback ─────────────────────────────────── */
-html[data-theme='glass'] #feedback {
+html[data-theme='glass'] body:not(.desktop) #dock > #feedback {
   position: absolute !important;
   left: 50% !important;
   right: auto !important;
   top: auto !important;
-  bottom: 5px !important;
-  width: min(720px, calc(100% - 80px)) !important;
-  max-width: 720px !important;
+  bottom: calc(100% + 12px) !important;
+  width: min(680px, calc(100vw - 24px)) !important;
+  max-width: 680px !important;
   max-height: min(240px, 34vh) !important;
   overflow: auto !important;
   transform: translateX(-50%) !important;
@@ -2873,6 +2873,29 @@ html[data-theme='glass'] #feedback {
 }
 html[data-theme='glass'] #feedback[hidden] {
   display: none !important;
+}
+/* In desktop capture mode the native window is sized to the dock itself, so
+   the review/status card must stay in normal document flow above the bar. */
+html[data-theme='glass'] body.desktop #dock > #feedback {
+  position: static !important;
+  transform: none !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  z-index: auto !important;
+  box-shadow: 0 10px 30px -18px rgba(17, 17, 16, 0.24), 0 1px 3px rgba(17, 17, 16, 0.05) !important;
+}
+/* Inside the guided desktop trial, #feedback is moved into #launchTrial while
+   an approval is pending; keep it in normal flow so it can never sit behind
+   .launchContent or push its buttons outside the scroll view. */
+html[data-theme='glass'] #launchTrial > #feedback {
+  position: static !important;
+  transform: none !important;
+  width: auto !important;
+  max-width: none !important;
+  max-height: 260px !important;
+  margin: 10px 0 !important;
+  box-shadow: none !important;
+  z-index: auto !important;
 }
 html[data-theme='glass'] #feedback .statusHead {
   display: flex;
@@ -4464,5 +4487,126 @@ html[data-theme='glass'] header .languageOptions .languageOption[aria-selected='
   html[data-theme='glass'] .practice .intro-actions button:hover:not(:disabled),
   html[data-theme='glass'] #workflowsPanel .wfCard:hover {
     translate: 0 0 !important;
+  }
+}
+
+/* ── 1.9.8 ecosystem polish: monochrome macOS onboarding + compact bar ────── */
+html[data-theme='glass'] [data-mac="bar"] header {
+  display: none !important;
+}
+html[data-theme='glass'] [data-mac="bar"] #launch {
+  padding: 0 !important;
+}
+html[data-theme='glass'] #macIntro {
+  color: var(--sd-ink);
+  background: var(--sd-surface-2);
+}
+html[data-theme='glass'] #macScene span {
+  background: rgba(17, 17, 16, 0.82) !important;
+  border-color: rgba(255, 255, 255, 0.26) !important;
+  color: #ffffff !important;
+  box-shadow: 0 14px 34px -22px rgba(0, 0, 0, 0.7);
+}
+html[data-theme='glass'] #macBody h1 {
+  color: var(--sd-ink);
+}
+html[data-theme='glass'] #macBody p {
+  color: var(--sd-ink-3);
+}
+html[data-theme='glass'] #macGlyph i {
+  border-radius: 16px;
+  background: var(--sd-surface-3) !important;
+  color: var(--sd-ink) !important;
+}
+html[data-theme='glass'] #macAccess > div {
+  border: 1px solid var(--sd-line);
+  border-radius: 12px;
+  background: var(--sd-surface);
+  box-shadow: var(--sd-shadow-sm);
+}
+html[data-theme='glass'] #macAccess i {
+  color: var(--sd-ink);
+}
+html[data-theme='glass'] #macAccess small {
+  color: var(--sd-ink-3);
+}
+html[data-theme='glass'] #macAccess div > button,
+html[data-theme='glass'] #macMicPermission,
+html[data-theme='glass'] #macNext {
+  border-radius: 8px;
+  background: var(--sd-ink) !important;
+  color: #ffffff !important;
+}
+html[data-theme='glass'] #macAccess div > button:disabled {
+  background: var(--sd-surface-3) !important;
+  color: var(--sd-ink-2) !important;
+}
+html[data-theme='glass'] #macAccess > button,
+html[data-theme='glass'] #macAccess span button,
+html[data-theme='glass'] #macRepairMic {
+  color: var(--sd-ink-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--sd-line-strong);
+}
+html[data-theme='glass'] #macKeys kbd {
+  border: 1px solid var(--sd-line-strong);
+  border-radius: 10px;
+  background: var(--sd-surface);
+  box-shadow: 0 3px 0 var(--sd-line-strong);
+  color: var(--sd-ink);
+}
+html[data-theme='glass'] #macIntro .macFoot {
+  border-top: 1px solid var(--sd-line);
+}
+
+/* The hidden attribute is a hard UI invariant: never let a component's
+   display rule (even !important) resurrect a hidden row, tab or dialog. */
+html[data-theme='glass'] [hidden] {
+  display: none !important;
+}
+
+/* Compact surfaces intentionally omit window controls that would crowd or
+   contradict the floating trial bar; keep those hide rules above the standard
+   window-control button display rule. */
+html[data-theme='glass'] body.desktop.trial-floating header .windowControls #minimize,
+html[data-theme='glass'] body.desktop.trial-floating header .windowControls #maximize,
+html[data-theme='glass'] body.standby header .windowControls #maximize,
+html[data-theme='glass'] [data-mac='intro'] header .windowControls #maximize {
+  display: none !important;
+}
+
+/* Narrow practice canvas: keep the colour swatches, reset and favourite
+   controls inside the poster instead of letting the bottom toolbar overflow
+   horizontally (which also made the favourite target unreachable). */
+@media (max-width: 520px) {
+  html[data-theme='glass'] #tools {
+    height: auto !important;
+    min-height: 48px !important;
+    padding: 6px !important;
+    gap: 4px !important;
+    flex-wrap: nowrap;
+    box-sizing: border-box;
+  }
+  html[data-theme='glass'] #tools .swatches > span {
+    display: none !important;
+  }
+  html[data-theme='glass'] #tools button,
+  html[data-theme='glass'] #tools .swatches button {
+    padding: 0 6px !important;
+    gap: 3px !important;
+    font-size: 11px !important;
+  }
+  html[data-theme='glass'] #tools .swatches,
+  html[data-theme='glass'] #tools .row {
+    gap: 2px !important;
+    min-width: 0;
+  }
+  html[data-theme='glass'] #tools .swatches b {
+    width: 11px !important;
+    height: 11px !important;
+  }
+  html[data-theme='glass'] #tools .divider {
+    display: none !important;
   }
 }

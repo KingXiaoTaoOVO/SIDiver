@@ -24,7 +24,7 @@ import {
 import { isSafeVerifiedSourceUrl } from '../src/background-browser.mjs'
 import { showReport } from './activity.mjs'
 import { icons } from './icons.mjs'
-import { installAtelier } from './atelier.mjs'
+import { installAtelier, showSettingsTab } from './atelier.mjs'
 import { ink } from './ink.mjs'
 import { anchors, bounds, canvasControls, perform, setupLab, cancelLab } from './lab.mjs'
 import {
@@ -1380,7 +1380,8 @@ function showSettings(desktop = cfg.desktop) {
   $('axTree').checked = cfg.axTree === true && desktop === cfg.desktop
   $('backgroundBrowser').checked = cfg.backgroundBrowser === true
   notice()
-  $('settings').focus({ preventScroll: true })
+  const initialFocus = $('closeSettings') || $('settings')
+  initialFocus.focus({ preventScroll: true })
   if (caps.platform === 'darwin') launch?.permissions()
   refreshMicDevices()
 }
@@ -1842,8 +1843,7 @@ async function refreshMicDevices() {
 
 function openSpeechSetup() {
   if (!settingsOpen) showSettings()
-  $('voiceBox').scrollIntoView({ block: 'center' })
-  if (!$('downloadVoice').hidden) $('downloadVoice').focus()
+  showSettingsTab('model', !$('downloadVoice').hidden ? 'downloadVoice' : null)
 }
 
 const pttController = createPttController({
@@ -5291,10 +5291,9 @@ for (const id of ['config', 'more']) $(id).onclick = () => showSettings()
 $('connection').onclick = () => {
   if (!native || cfg.desktop) return showSettings()
   if (!settingsOpen) showSettings()
-  $('modelHelp').open = true
   const control = $('unlockConnection').hidden ? $('provider') : $('unlockConnection')
-  control.focus()
-  $('modelHelp').scrollIntoView({ block: 'nearest' })
+  $('modelHelp').open = true
+  showSettingsTab('model', control.id)
 }
 $('guideDesktop').onclick = () => {
   if (!native || cfg.desktop) return
@@ -5306,8 +5305,7 @@ $('guideDesktop').onclick = () => {
   $('modelHelp').open = false
   $('advanced').open = true
   notice()
-  $('guide').focus()
-  $('apply').scrollIntoView({ block: 'nearest' })
+  showSettingsTab('control', 'guide')
 }
 $('runDemo').onclick = () => {
   if ($('runDemo').hidden || $('runDemo').disabled || cfg.desktop || cfg.mode !== 'local') return

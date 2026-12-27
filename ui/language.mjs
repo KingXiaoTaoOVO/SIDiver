@@ -799,8 +799,8 @@ const translations = {
   录制示范: 'Record demo',
   '允许在本机核验本次输入，以便中断后继续': 'Allow local verification of this input if interrupted',
   '隐私应用清单（每行一个进程或应用名）': 'Private apps (one process or app name per line)',
-  '命中清单的应用不会被截屏、读取或操作；任务开始前和每次截屏前都会检查。':
-    'Apps on this list are never captured, read or controlled; SIDiver checks before each task and every screenshot.',
+  '命中清单的应用不会被截屏、读取或操作；Windows 上其他窗口里的隐私应用也会在截图与无障碍快照中涂黑遮挡。':
+    'Apps on this list are never captured, read or controlled; on Windows, background private-app windows are blacked out in screenshots and accessibility snapshots too.',
   屏幕截图已复制到剪贴板: 'Screen copied to the clipboard',
   复制屏幕仅在桌面模式下可用: 'Copy screen is only available in desktop mode',
   无法读取当前屏幕画面: 'Could not read the current screen',
@@ -1316,7 +1316,6 @@ const translations = {
   无需账号或密钥: 'No account or key needed',
   先试用真实桌面: 'Try it on your real desktop',
   '60 秒透明预演，再执行一次可逆滚动': 'A 60-second dry run, then one reversible scroll',
-  练习画布: 'Practice canvas',
   离线改配色: 'Restyle and retitle offline',
   '离线改配色、改标题': 'Restyle and retitle offline',
   语音设置: 'Voice settings',
@@ -1340,8 +1339,8 @@ const spanishTranslations = {
   'Record demo': 'Grabar demostración',
   'Allow local verification of this input if interrupted': 'Permitir verificación local de esta entrada si se interrumpe',
   'Private apps (one process or app name per line)': 'Apps privadas (un proceso o nombre de app por línea)',
-  'Apps on this list are never captured, read or controlled; SIDiver checks before each task and every screenshot.':
-    'Las apps de esta lista nunca se capturan, leen ni controlan; SIDiver lo comprueba antes de cada tarea y captura.',
+  'Apps on this list are never captured, read or controlled; on Windows, background private-app windows are blacked out in screenshots and accessibility snapshots too.':
+    'Las apps de esta lista nunca se capturan, leen ni controlan; en Windows, las ventanas privadas en segundo plano también se ocultan en capturas y árboles de accesibilidad.',
   'Screen copied to the clipboard': 'Captura de pantalla copiada al portapapeles',
   'Copy screen is only available in desktop mode': 'Copiar pantalla solo está disponible en modo escritorio',
   'Could not read the current screen': 'No se pudo leer la pantalla actual',
@@ -2469,7 +2468,6 @@ const spanishTranslations = {
   'No account or key needed': 'Sin cuenta ni clave',
   'Try it on your real desktop': 'Pruébalo en tu escritorio real',
   'A 60-second dry run, then one reversible scroll': '60 segundos de vista previa y un desplazamiento reversible',
-  'Practice canvas': 'Lienzo de práctica',
   'Restyle and retitle offline': 'Colores y texto sin conexión',
   'Voice settings': 'Ajustes de voz',
   'Microphone and offline speech': 'Micrófono y voz sin conexión',

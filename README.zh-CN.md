@@ -1,294 +1,61 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/media/wordmark-dark.svg">
-    <img src="docs/media/wordmark.svg" width="288" alt="Open Skydive">
-  </picture>
-</p>
+# SIDiver
 
-<p align="center"><a href="README.md">English</a> · <b>简体中文</b></p>
+SIDiver 是本地优先的桌面 AI 副驾驶：用语音、文字、屏幕画面和可访问性树理解并操作电脑，同时保留明确审批、逐应用隐私排除和本机储存的边界。当前发布版本 **1.9.8**，Windows 提供安装版与便携版，源码核心同时覆盖 macOS / Linux 的控制、AX 与打包模块。
 
-<p align="center">
-  <b>Open Skydive 是一款开源 AI 桌面助手</b>，<br>
-  能按你的语音或文字指令，在不同应用里帮你查找信息、点击按钮、填写表单。
-</p>
+## 1.9.8 最新改动
 
-<p align="center">
-  <a href="#download"><b>下载桌面版</b></a>　·　<a href="https://valen-team.github.io/open-skydive/demo/?lang=zh"><b>免安装练习改海报、选座</b></a><br>
-  <sub>支持 macOS、Windows 和 Linux　·　按 Esc 随时接管</sub>
-</p>
+- **逐应用隐私涂黑（Windows 增强）**：除继续在任务开始前、每次截屏/AX 读取前拦截焦点私有应用外，Windows 现在还会枚举同屏其他顶层窗口，把命中隐私清单的后台窗口在截图像素中涂成不透明黑，并把对应矩形作为 `maskRects` 传给无障碍读取器，避免后台窗口内容通过截图或 AX 树泄漏。枚举结果按 80ms 缓存，避免连续截帧时画面不一致。
+- **真实桌面试用审批卡修复**：`#feedback` 在 trial 期间重挂到 `#launchTrial` 后保持文档流，不再被 `.launchContent` 遮挡或拦截「拒绝/允许」点击；`body.desktop` 下审批卡位于 dock 文档流内，原生窗口可随内容扩展；仅画布练习页才把状态卡浮在 dock 上方。
+- **390px 窄屏画布工具栏修复**：配色、还原、收藏按钮在窄屏不再横向溢出画布，收藏按钮的中心坐标回到可见范围（0–1000 归一化坐标内），本地演示与真实点击均可命中。
+- **开发服务器与回归测试修复**：`/ui/fonts/*.woff2` 补入白名单与 MIME，三语页面无字体 404；增量 UI 测试适配设置四页签、`#advanced` 折叠面板与 150ms 弹层关闭动画；新增隐私窗口过滤与截图像素/掩码回归用例。
 
-## Open Skydive 能做什么？
+完整对标矩阵见 [`docs/ecosystem-2026-12.md`](docs/ecosystem-2026-12.md)。
 
-- **语音控制**　直接说「向下滚动一点」。
-- **屏幕理解**　在时刻表上圈出出发时间。
-- **跨应用操作**　把邮件里的日期填进表单。
-- **自动执行**　自动完成已核验的低风险操作。
-- **人工接管**　逐步确认，按 **Esc** 随时中断。
-- **本地处理**　离线识别语音，使用[本地模型](#privacy)。
+## 核心能力
 
-<a id="product-demo"></a>
+- **桌面控制与视觉规划**：全屏/区域/显示器作用域、鼠标键盘滚动拖拽、截图与 AX 双通道、OCR 区域增量、遮挡与焦点校验、原生 Windows 窗口布局（半屏/最大化/恢复/撤销）。
+- **实时语音全双工**：OpenAI Realtime（默认 `gpt-realtime-2.1`，转写 `gpt-live-transcribe`）、Gemini Live（默认 `gemini-live-1`）、Qwen Live（默认 `qwen3.8-omni-flash-realtime`）；支持实时打断、接话、连续音频块与屏幕帧增量。
+- **快慢双脑与流式规划**：小快模型判定“执行/回答/等待”，大模型流式输出动作 JSON，合法前缀可即时预览和执行；画面、指令版本与坐标绑定，场景变化会作废旧动作。
+- **本地优先**：无需密钥的本地快捷指令（滚动、切标签、复制、缩放、重载、复制屏幕等）、中英离线语音包、StreamVox 本地神经 TTS、Ollama / LM Studio 本地视觉；Windows 应用与文件夹白名单直达。
+- **隐私与审批**：隐私应用清单（Windows 下后台窗口涂黑；其他平台焦点拦截）、三级审批（全程询问/智能/极速）、引导仅标注模式、密码/支付/终端/高危快捷键强制确认、自然语言撤销与操作摘要。
+- **跨会话电脑记忆**：只在本机保存脱敏后的目标、应用名与动作摘要（最多 100 条）；凭据/PII 检测命中整条丢弃，敏感输入统一显示为已隐藏；可在设置或 `/memory` 管理。
+- **工作流与生态**：录制/回放工作流、后台浏览器、内置 MCP 服务端与 MCP 客户端自动发现、Codex 等外部规划器、就绪报告 `readiness.json` 与 `doctor --json`。
+- **界面与交互**：黑白扁平高级极简设计、Geist/Geist Mono 本地字体、React 19 壳层、完整三语（简体中文 / English / Español）、语言下拉切换、设置四页签、原生窗口控制按钮、全站丝滑过渡与 150ms 弹层动画、`prefers-reduced-motion` 支持。
 
-## 真实操作演示
+## 安全与隐私边界
 
-[![Open Skydive 从左边的报价表中选出供应商，切换到右边的窗口填写采购单，等用户确认后保存草稿。](docs/media/quote-to-draft-zh.gif)](docs/media/quote-to-draft-zh.mp4?raw=true)
+- 锁屏、黑屏或屏幕未解锁时拒绝控制；桌面控制需要明确开启并校验焦点、作用域与遮挡。
+- 截图、标注与 AX 缓存均为临时数据，任务结束或停止后清理；模型回复、截图不写入电脑记忆。
+- 应用无遥测；更新只信任 `https://github.com/KingXiaoTaoOVO/SIDiver/releases` 的 HTTPS 清单与安装包，并校验版本、SHA-256 与大小上限。
+- 本机构建未做商业代码签名，Windows SmartScreen 可能提示；请只从项目 GitHub Releases 下载安装包。
 
-Open Skydive 读左边的报价，算好含运费的总价，再到右边填入供应商、金额和选择理由。**你确认后，它只把表单存为草稿。**
+## 自动更新与发布
 
-[看 64 秒实录（中文字幕）](docs/media/quote-to-draft-zh.mp4?raw=true) · [自己试一试](#workflow)
-
-[macOS 源码版 `96e2dae`](https://github.com/Valen-Team/open-skydive/tree/96e2dae8996cb273b390736597a993f429371a70) 实录（已包含在 v0.6.5 中）。动图和视频放大了操作细节，剪去了部分等待时间。
-
-<details>
-<summary>报价对比与选择依据</summary>
-
-团队要买 8 个工具包，含运费的预算是 400 美元，两个工作日内要到货。助手把每家的单价乘以 8，再加一次运费。**只有 Cedar 既能按时送到，又没超预算。**
-
-| 供应商 | 含运费总价（美元） | 交期（工作日） | 结果 |
-| --- | --- | --- | --- |
-| Oak | 8 × 38 + 12 = 316 | 3 | 来不及 |
-| Juniper | 8 × 43 + 90 = 434 | 1 | 超预算 |
-| **Cedar** | **8 × 45 + 27 = 387** | **2** | **按时到，没超预算** |
-| Pine | 8 × 48 + 40 = 424 | 2 | 超预算 |
-
-[原始报价](tools/fixtures/quotes.html) · [示例表单如何在本机保存草稿 PO-142](tools/fixtures/decision.js)
-
-</details>
-
-<details>
-<summary>示例文件与复现步骤</summary>
-
-这次实录使用单脑模式。Codex（`gpt-6.2-sol`）接收示例选区截图和任务上下文，7 步操作均由用户逐次确认。视频保留了两次暂停和继续的过程。
-
-按上方链接中的提交版本[从源码运行](#build)。从本地仓库分别打开 [quotes.html](tools/fixtures/quotes.html) 和 [decision.html](tools/fixtures/decision.html)，保留表单同目录下的 `decision.js`。并排框选两个窗口，选**每次询问**，输入录制时使用的原始指令。
-
-> Compare quotes for 8 kits. Pick the cheapest within $400 shipped and 2 business days. Fill Decision Log. Include delivery in the reason (max 45 chars). Save draft.
-
-每次批准前核对金额和输入焦点。示例表单将草稿保存在浏览器的本地存储中。
-
-</details>
-
-<a id="download"></a>
-
-## 下载安装
-
-**桌面正式版 [v0.6.5](https://github.com/Valen-Team/open-skydive/releases/tag/v0.6.5)** 内置中英文离线语音识别。练习画布和本地指令免密钥，要让助手看懂报价并填表，需[连接视觉模型](#connections)。
-
-- **macOS · Apple 芯片**　[DMG](https://github.com/Valen-Team/open-skydive/releases/download/v0.6.5/Open-Skydive-0.6.5-mac-arm64.dmg) · [PKG](https://github.com/Valen-Team/open-skydive/releases/download/v0.6.5/Open-Skydive-0.6.5-mac-arm64.pkg)　两种安装包均已签名并经 Apple 公证。控制桌面需开启[录屏和辅助功能权限](docs/packaging.md#macos-first-launch)。
-- **Windows · x64**　[EXE](https://github.com/Valen-Team/open-skydive/releases/download/v0.6.5/Open-Skydive-0.6.5-windows-x64.exe)　**未签名**，Windows 可能警告或阻止安装。打开前请[核对 SHA-256](https://github.com/Valen-Team/open-skydive/releases/download/v0.6.5/SHA256SUMS.txt)，使用普通权限的目标窗口。
-- **Linux · x64**　[DEB](https://github.com/Valen-Team/open-skydive/releases/download/v0.6.5/open-skydive_0.6.5_amd64.deb) · [便携版](https://github.com/Valen-Team/open-skydive/releases/download/v0.6.5/open-skydive-linux-x64.tar.gz)　完整桌面控制请用 X11，需 `libX11` 和 `libXtst`。[Wayland](docs/getting-started.zh-CN.md#linux) 默认仅支持标注。
-
-[校验和](https://github.com/Valen-Team/open-skydive/releases/download/v0.6.5/SHA256SUMS.txt) · [签名与安装排障](docs/packaging.md) · [版本动态与历史下载](https://github.com/Valen-Team/open-skydive/releases)
-
-<details>
-<summary>通过终端或 Homebrew 安装</summary>
-
-终端安装脚本会获取最新发行版并校验 SHA-256。Homebrew 按仓库配方中的版本安装，可能晚于 GitHub 发布。要安装 v0.6.5，请使用上方下载链接。
-
-```sh
-# macOS（Apple 芯片）或 Linux（x64）
-curl -fsSL https://raw.githubusercontent.com/Valen-Team/open-skydive/main/scripts/install.sh | sh
-
-# macOS Homebrew 安装
-brew tap valen-team/skydive https://github.com/Valen-Team/open-skydive
-brew install --cask valen-team/skydive/open-skydive
-```
+安装版启动约 15 秒后自动检查 GitHub Release 的 `latest.json`，之后每 24 小时检查一次；下载并校验 SHA-256 后，在设置 → 更多点击「重启并更新」完成静默覆盖安装。设置中可关闭自动检查，或通过 `SIDIVER_UPDATE_URL` 覆盖更新通道。
 
 ```powershell
-# Windows（64 位 PowerShell）
-irm https://raw.githubusercontent.com/Valen-Team/open-skydive/main/scripts/install.ps1 | iex
+node tools/build-sidiver-windows.mjs --with-voice <speech-pack-dir>
+node tools/publish-release.mjs
+$env:GITHUB_TOKEN = '<token>'
+node tools/publish-release.mjs --publish
 ```
 
-</details>
+## 从源码运行与构建
 
-<a id="workflow"></a>
+需要 Node.js 22+、Windows x64（构建 Windows 安装包还需 NSIS 3.x）。
 
-## 第一次使用
-
-1. [安装桌面版](#download)，按[上手指南](docs/getting-started.zh-CN.md#model-setup)连接视觉模型。第一次建议选**单脑**和**每次询问**。
-2. 把要读取的窗口和要填写的窗口并排放好。用**框选工作区**只共享需要的部分，避开通知和私人信息。
-3. 一句话讲清任务和边界。比如「把这份报价的交付日期抄到旁边的笔记里，留给我检查」。确认每一步前，看清蓝色指针指向哪里、光标在哪个输入框里。
-4. 按 **Esc** 中断，一秒内连按两次 **Esc** 退出桌面控制。[了解审批与接管](docs/getting-started.zh-CN.md#approval)。
-
-[免账号练习](#first-run) · [数据留在本机](#privacy) · [接入编程助手](#mcp) · [从源码运行](#build)
-
-<a id="local"></a>
-
-### 本地指令（桌面版）
-
-1. 下载[徒步手册](docs/field-guide-zh.html?raw=true)并在浏览器打开。在桌面应用点 **控制电脑 → 框选工作区** 框住网页。
-2. 选 **本地指令**，关闭 **只标注，不操作**，点 **开启桌面控制**。
-3. 点击网页让其获得焦点，在浮动条输入 `查找，然后输入“日落山脊”`，按 Enter 并逐步确认，核对出发时间 **17:40**。
-
-<a id="first-run"></a>
-
-## 免安装、免密钥体验
-
-[打开中文画布](https://valen-team.github.io/open-skydive/demo/?lang=zh)或下载[离线 HTML](https://github.com/Valen-Team/open-skydive/releases/latest/download/open-skydive.html)。这两个练习按预设规则响应，不需要账号、密钥或桌面权限。比价填表请用桌面版。
-
-1. **改海报。** 打开 **♫ 夜航现场 → 海报**，粘贴指令后按 **Enter**：
-
-   ```text
-   把海报底色换成奶油黄，日期改到8月24日，把 ALL NIGHT 贴纸贴到唱片上
-   ```
-
-   核对黄色底色、**08.24** 和唱片上的贴纸。点 **导出** 保存可编辑的 `.excalidraw` 文件。
-2. **换连座。** 打开 **选座**，依次输入 `选两个连座，越靠前越好`、`我们三个人坐第三排中间`，核对座位从 **A4–A5** 换到 **C4–C6**。
-
-<a id="connections"></a>
-<a id="privacy"></a>
-
-## 模型与隐私
-
-- **免账号、免模型**　从[练习画布](#first-run)或[本地指令](#local)开始。桌面版能在本机识别语音，可选多语言包还支持孟加拉语、印地语和波兰语等。
-- **本地视觉模型**　在本机用 Ollama 或 LM Studio 运行视觉模型，选择**单脑**，关闭云端功能。共享前确认服务确实运行在自己的电脑上。
-- **云端视觉模型**　通过 Codex 登录 ChatGPT，或使用服务商的 API 密钥。所选服务商可能收到选区截图、指令、近期操作和转写片段，受账号额度或 API 计费规则限制。**双脑**默认还会把无标记截图和转写内容发给托管的 Valen 4B 复核。
-- **实时语音**　使用麦克风时，Gemini Live、OpenAI Realtime 和[千问实时会话](#qwen-live)会分别向 Google、OpenAI、阿里云发送音频。共享画面需要单独授权。
-
-**确认输入前，先看光标在哪。** 框选能限制截图范围和指针目标，点击仍可能改变键盘焦点。**智能审批**可自动执行通过核验的低风险操作，[Turbo 还可以自动发送部分消息](docs/getting-started.zh-CN.md#approval)。
-
-[配置模型](docs/getting-started.zh-CN.md#model-setup) · [双脑复核](docs/performance.md#decision-providers) · [隐私策略](https://valen-team.github.io/zh-Hans/open-skydive/start/models-and-privacy/#privacy-policy) · [环境变量](.env.example)
-
-<a id="qwen-live"></a>
-
-<details>
-<summary>通过阿里云百炼配置千问实时会话</summary>
-
-[百炼 WebSocket 文档](https://help.aliyun.com/zh/model-studio/omni-realtime-websocket-access)中的默认示例模型是 `qwen3.8-omni-flash-realtime`。北京地域地址为 `wss://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime`。仅当你的控制台明确提供 `wss://cn-beijing.maas.qianwenaiapi.com/api-ws/v1/realtime` 时，才把该完整地址填入 `QWEN_REALTIME_URL`，并省略业务空间 ID。应用不会在地址之间自动切换。
-
-1. 在 **设置 → 实时语音** 中选择 **Qwen Live**，填写百炼 API 密钥和北京地域的业务空间 ID。**测试连接** 仅检查 WebSocket 握手，不保存凭据，不开麦、不截屏，也不启用桌面控制。如需重启后保留凭据，勾选 **使用系统加密存储**，然后点击 **应用连接**。
-2. 如需控制桌面，在设置中选择桌面、显示器或工作区，输入方式选 **Qwen Live**，应用设置。此模式逐次审批，不需要另一个视觉模型。
-3. 打开 **连接 Live**，选择文字、麦克风或模拟语音，然后连接。文字和模拟语音使用主输入框，不打开麦克风。模拟语音是可选的正式功能，通过 Windows PowerShell 调用本机 System.Speech 合成，最多 300 个字符。
-4. 需要模型看屏时，另行勾选 **共享选区画面**。直接关闭设置即可下达指令。重新应用设置会断开会话。按 Esc 停止会话，也可在 Live 中中断当前指令。
-
-画面共享期间默认每秒采样一次，跳过不变画面。文字指令会重新采集最新画面，并附加静音音频以满足服务端要求。生成动作和等待审批时固定参考帧，动作成功后重新观察，单条指令最多连续调用 12 次工具。过期或无法匹配的画面不会用来执行输入。连接断开后需要手动重连并重新授权共享。
-
-**更换凭据。** 两项留空可测试当前连接。要替换已保存的凭据，重新填写两项并勾选加密存储。点击 **清除** 可结束临时连接，点击 **删除** 可移除已保存的凭据。macOS 重启应用后需在此面板解锁已保存的连接。
-
-**环境配置。** 在环境变量或项目根目录的私有 `.env` 中填写 `DASHSCOPE_API_KEY` 和 `DASHSCOPE_WORKSPACE_ID`，然后重启应用。优先级从高到低为临时连接、加密保存的连接、环境配置（进程环境变量优先于 `.env`）。设置中的连接使用独立的一组凭据和默认实时选项。清除临时连接并删除已保存的连接后，即可恢复环境配置。
-
-使用环境配置时，可通过 `LIVE_INPUT_MODE` 选择默认输入方式（`text`、`microphone`、`synthetic`），通过 `LIVE_AUDIO_OUTPUT=false` 关闭语音回复。`LIVE_VIDEO_FPS` 支持 1 或 2，宽高配置是上传上限。其他选项见 [.env.example](.env.example)。
-
-</details>
-
-## 开发者入口
-
-<a id="build"></a>
-
-### 从源码运行
-
-需要图形桌面、**Node.js 22.12+** 和 npm。
-
-```sh
-git clone https://github.com/Valen-Team/open-skydive.git
-cd open-skydive
+```powershell
 npm ci
-npx install-electron
-npm start
+npm start                       # 启动 Electron 应用
+npm run build:ui                # 重建 React 壳层 ui/react-shell.js
+npm run build:demo              # 重建独立演示快照 out/open-skydive.html
+npm run test                    # 单元与回归测试
+npm run test:ui                 # 浏览器多尺寸/三语 UI 检查（可用 PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH 指定 Chrome）
+npm run test:desktop            # Electron 桌面检查
 ```
 
-以下命令可检查语音、离线播报和显示后端，无需截屏，也不会输出密钥。macOS 权限请在应用内的 **环境与权限自检** 中查看。
+可选：`npm run streamvox:install` 准备隔离的 StreamVox 本地神经 TTS 环境；`npm run voice:install` 安装离线中英语音包。
 
-```sh
-node tools/doctor.mjs --json
-```
+## 许可与上游
 
-<a id="mcp"></a>
-
-### MCP 与编程助手
-
-源码仓库自带零依赖 stdio MCP 服务（`desktop/mcp.mjs`，需 Node.js 22.12+），可接入 **Claude Code**、**Codex**、**Cursor** 与 **OpenCode**。
-
-```sh
-# 只读状态自检（不截屏、不上传图片、不打印令牌）
-node desktop/mcp.mjs --status
-
-# 输出对应客户端配置片段或命令
-node desktop/mcp.mjs --print-config claude
-node desktop/mcp.mjs --print-config codex
-node desktop/mcp.mjs --print-config cursor
-node desktop/mcp.mjs --print-config opencode
-```
-
-- 使用 **v0.6.2 及之后的桌面应用**时，也可打开 **设置 → 语音与操作选项 → 允许本机 MCP 自动发现**。同一系统账号下的其他进程可以读取 `bridge.json` 中的令牌。参见[客户端配置指南](skills/open-skydive/SKILL.md)。
-- **授权前检查 `permissions.observe`。** 新启动的服务未连接桥接时，可能截取整个主屏。可以为 stdio 服务设置 `SKYDIVE_MCP_BRIDGE_ONLY=1`，将抓屏范围限制在应用已共享的区域。`skydive_act` 默认试运行只限制执行操作。实际执行需要桥接连接，仍遵守只标注模式、审批与接管规则。
-
-- [MCP 配置与权限边界指南](docs/mcp.md) · [测试](docs/testing.md) · [性能实测](docs/performance.md) · [构建安装包](docs/packaging.md#build-from-source)
-- [项目文档](https://valen-team.github.io/zh-Hans/open-skydive/) · [Hugging Face](https://huggingface.co/spaces/Valen-Team/Open-Skydive?lang=zh) · [Valen-Decision](https://github.com/Valen-Team/Valen) · [Roller](https://github.com/Valen-Team/Roller)
-
-## 社区与贡献
-
-**你最想交给它哪件事？** [提交问题或建议](https://github.com/Valen-Team/open-skydive/issues/new)，附上系统、版本、脱敏后的指令和卡住的那一步。欢迎通过 [Pull Request](https://github.com/Valen-Team/open-skydive/pulls) 补充示例、翻译或修复。如果它帮你省下了反复抄写的时间，欢迎在 GitHub 点亮 Star。
-
-### Discord 与微信
-
-欢迎加入 [Valen Team Discord](https://discord.gg/TcVX8ks7bw)，或扫描下方二维码加入 **Open Skydive 交流群（二群）**！分享你用语音完成的桌面操作、交流使用技巧，或告诉我们你希望下一个版本支持什么。
-
-<p align="center">
-  <a href="docs/media/wechat-group.png"><img src="docs/media/wechat-group-compact.svg" width="172" height="172" alt="用微信扫码加入 Open Skydive 交流群（二群）"></a>
-  <br><sub>请在 2026 年 12 月 27 日前扫码。若已过期，欢迎在 <a href="https://github.com/Valen-Team/open-skydive/issues">Issues</a> 留言提醒我们更新。</sub>
-</p>
-
-Open Skydive 是 [Valen Team](https://github.com/Valen-Team) 独立开发的 [OpenAI Skydive](https://openai.com/index/meet-skydive/) 开源替代方案，与 OpenAI 无隶属关系。[技术观察与局限](docs/observations.md) · [Apache 2.0 许可证](LICENSE)
-
-<p align="center">
-  <a href="https://github.com/Valen-Team/open-skydive/releases/latest"><img src="https://img.shields.io/github/v/release/Valen-Team/open-skydive?style=flat&amp;color=3964FE&amp;labelColor=1E232C" alt="最新版本"></a>
-  <a href="#download"><img src="https://img.shields.io/badge/Platforms-macOS%20%7C%20Windows%20%7C%20Linux-3964FE?style=flat&amp;labelColor=1E232C" alt="macOS、Windows、Linux"></a>
-  <a href="https://github.com/Valen-Team/open-skydive/actions/workflows/ci.yml"><img src="https://github.com/Valen-Team/open-skydive/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://discord.gg/TcVX8ks7bw"><img src="https://img.shields.io/badge/Discord-%E5%8A%A0%E5%85%A5%E4%BA%A4%E6%B5%81-3964FE?style=flat&amp;logo=discord&amp;logoColor=white&amp;labelColor=1E232C" alt="Discord：加入交流"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-555555?style=flat&amp;labelColor=1E232C" alt="Apache 2.0"></a>
-</p>
-
-### 贡献者
-
-感谢每一位为 Open Skydive 编写代码、完善文档和测试桌面操作的朋友！[查看全部贡献者](https://github.com/Valen-Team/open-skydive/graphs/contributors)
-
-<details>
-<summary>查看贡献者头像</summary>
-
-<table>
-  <tr>
-    <td align="center"><a href="https://github.com/Liuziyu77"><img src="https://github.com/Liuziyu77.png?size=128" width="64" height="64" alt="Liuziyu77"><br><sub><b>Liuziyu77</b></sub></a></td>
-    <td align="center"><a href="https://github.com/SYuan03"><img src="https://github.com/SYuan03.png?size=128" width="64" height="64" alt="SYuan03"><br><sub><b>SYuan03</b></sub></a></td>
-    <td align="center"><a href="https://github.com/yuhangzang"><img src="https://github.com/yuhangzang.png?size=128" width="64" height="64" alt="yuhangzang"><br><sub><b>yuhangzang</b></sub></a></td>
-    <td align="center"><a href="https://github.com/qiaowoo"><img src="https://github.com/qiaowoo.png?size=128" width="64" height="64" alt="qiaowoo"><br><sub><b>qiaowoo</b></sub></a></td>
-    <td align="center"><a href="https://github.com/caseclose"><img src="https://github.com/caseclose.png?size=128" width="64" height="64" alt="caseclose"><br><sub><b>caseclose</b></sub></a></td>
-    <td align="center"><a href="https://github.com/FreeCodeBaby"><img src="https://github.com/FreeCodeBaby.png?size=128" width="64" height="64" alt="FreeCodeBaby"><br><sub><b>FreeCodeBaby</b></sub></a></td>
-    <td align="center"><a href="https://github.com/nickhuuu"><img src="https://github.com/nickhuuu.png?size=128" width="64" height="64" alt="nickhuuu"><br><sub><b>nickhuuu</b></sub></a></td>
-  </tr>
-  <tr>
-    <td align="center"><a href="https://github.com/wenkangwei"><img src="https://github.com/wenkangwei.png?size=128" width="64" height="64" alt="wenkangwei"><br><sub><b>wenkangwei</b></sub></a></td>
-    <td align="center"><a href="https://github.com/yumestk"><img src="https://github.com/yumestk.png?size=128" width="64" height="64" alt="yumestk"><br><sub><b>yumestk</b></sub></a></td>
-    <td align="center"><a href="https://github.com/brixtonpham"><img src="https://github.com/brixtonpham.png?size=128" width="64" height="64" alt="brixtonpham"><br><sub><b>brixtonpham</b></sub></a></td>
-    <td align="center"><a href="https://github.com/Yihao-Xu-777"><img src="https://github.com/Yihao-Xu-777.png?size=128" width="64" height="64" alt="Yihao-Xu-777"><br><sub><b>Yihao-Xu-777</b></sub></a></td>
-    <td align="center"><a href="https://github.com/o0stinger0o"><img src="https://github.com/o0stinger0o.png?size=128" width="64" height="64" alt="o0stinger0o"><br><sub><b>o0stinger0o</b></sub></a></td>
-    <td align="center"><a href="https://github.com/cbbtoagi"><img src="https://github.com/cbbtoagi.png?size=128" width="64" height="64" alt="cbbtoagi"><br><sub><b>cbbtoagi</b></sub></a></td>
-    <td align="center"><a href="https://github.com/Aaryanxvi"><img src="https://github.com/Aaryanxvi.png?size=128" width="64" height="64" alt="Aaryanxvi"><br><sub><b>Aaryanxvi</b></sub></a></td>
-  </tr>
-  <tr>
-    <td align="center"><a href="https://github.com/hailong-oki"><img src="https://github.com/hailong-oki.png?size=128" width="64" height="64" alt="hailong-oki"><br><sub><b>hailong-oki</b></sub></a></td>
-    <td align="center"><a href="https://github.com/jigs1188"><img src="https://github.com/jigs1188.png?size=128" width="64" height="64" alt="jigs1188"><br><sub><b>jigs1188</b></sub></a></td>
-    <td align="center"><a href="https://github.com/ARG-NILLS"><img src="https://github.com/ARG-NILLS.png?size=128" width="64" height="64" alt="ARG-NILLS"><br><sub><b>ARG-NILLS</b></sub></a></td>
-    <td align="center"><a href="https://github.com/bartoopl"><img src="https://github.com/bartoopl.png?size=128" width="64" height="64" alt="bartoopl"><br><sub><b>bartoopl</b></sub></a></td>
-    <td align="center"><a href="https://github.com/xjackzenvey"><img src="https://github.com/xjackzenvey.png?size=128" width="64" height="64" alt="xjackzenvey"><br><sub><b>xjackzenvey</b></sub></a></td>
-    <td align="center"><a href="https://github.com/AmeyaP25"><img src="https://github.com/AmeyaP25.png?size=128" width="64" height="64" alt="AmeyaP25"><br><sub><b>AmeyaP25</b></sub></a></td>
-    <td align="center"><a href="https://github.com/lliooly"><img src="https://github.com/lliooly.png?size=128" width="64" height="64" alt="lliooly"><br><sub><b>lliooly</b></sub></a></td>
-  </tr>
-  <tr>
-    <td align="center"><a href="https://github.com/CHiSwsz"><img src="https://github.com/CHiSwsz.png?size=128" width="64" height="64" alt="CHiSwsz"><br><sub><b>CHiSwsz</b></sub></a></td>
-    <td align="center"><a href="https://github.com/raysun0501"><img src="https://github.com/raysun0501.png?size=128" width="64" height="64" alt="raysun0501"><br><sub><b>raysun0501</b></sub></a></td>
-    <td align="center"><a href="https://github.com/jusbenny0"><img src="https://github.com/jusbenny0.png?size=128" width="64" height="64" alt="jusbenny0"><br><sub><b>jusbenny0</b></sub></a></td>
-    <td align="center"><a href="https://github.com/abddba1313-art"><img src="https://github.com/abddba1313-art.png?size=128" width="64" height="64" alt="abddba1313-art"><br><sub><b>abddba1313-art</b></sub></a></td>
-    <td align="center"><a href="https://github.com/fazal-bhinder"><img src="https://github.com/fazal-bhinder.png?size=128" width="64" height="64" alt="fazal-bhinder"><br><sub><b>fazal-bhinder</b></sub></a></td>
-    <td align="center"><a href="https://github.com/jay23606"><img src="https://github.com/jay23606.png?size=128" width="64" height="64" alt="jay23606"><br><sub><b>jay23606</b></sub></a></td>
-    <td align="center"><a href="https://github.com/AbhijitK20"><img src="https://github.com/AbhijitK20.png?size=128" width="64" height="64" alt="AbhijitK20"><br><sub><b>AbhijitK20</b></sub></a></td>
-  </tr>
-  <tr>
-    <td align="center"><a href="https://github.com/Abdullah-5603"><img src="https://github.com/Abdullah-5603.png?size=128" width="64" height="64" alt="Abdullah-5603"><br><sub><b>Abdullah-5603</b></sub></a></td>
-    <td align="center"><a href="https://github.com/Torch4084"><img src="https://github.com/Torch4084.png?size=128" width="64" height="64" alt="Torch4084"><br><sub><b>Torch4084</b></sub></a></td>
-    <td align="center"><a href="https://github.com/layneyu"><img src="https://github.com/layneyu.png?size=128" width="64" height="64" alt="layneyu"><br><sub><b>layneyu</b></sub></a></td>
-    <td align="center"><a href="https://github.com/Gamedirection"><img src="https://github.com/Gamedirection.png?size=128" width="64" height="64" alt="Gamedirection"><br><sub><b>Gamedirection</b></sub></a></td>
-    <td align="center"><a href="https://github.com/SVolsa"><img src="https://github.com/SVolsa.png?size=128" width="64" height="64" alt="SVolsa"><br><sub><b>SVolsa</b></sub></a></td>
-  </tr>
-</table>
-
-</details>
+SIDiver 以 Apache-2.0 发布，保留上游版权与许可文本，详见 `LICENSE` 与 `THIRD_PARTY_NOTICES.md`。SIDiver 名称、图标、界面设计、电脑记忆、逐应用隐私涂黑与增强模块为本项目内容；参考的开源项目仅用于能力对标。

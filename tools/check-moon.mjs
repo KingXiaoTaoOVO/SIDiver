@@ -41,6 +41,8 @@ try {
       const expected = nextLang[current]
       assert.ok(expected, 'Unexpected language: ' + current)
       await $('language').click({ noWaitAfter: true })
+      await $('languageOptions').waitFor({ state: 'visible' })
+      await win.locator('.languageOption[data-lang="' + expected.split('-')[0] + '"]').click()
       await win.waitForSelector('html[lang="' + expected + '"] body[data-ready=yes]')
       await openPractice(win)
     }

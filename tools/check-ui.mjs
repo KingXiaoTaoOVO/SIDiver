@@ -134,12 +134,16 @@ try {
     const focusedId = () => page.evaluate(() => document.activeElement.id)
     assert.equal(await focusedId(), 'closeSettings')
     await page.keyboard.press('Tab')
+    assert.equal(await focusedId(), 'settingsTab-quick')
+    await page.keyboard.press('Tab')
     assert.equal(await focusedId(), 'glassTheme')
     await page.keyboard.press('Escape')
-    assert(await $('#settings').isHidden())
+    await $('#settings').waitFor({ state: 'hidden' })
     assert.equal(await focusedId(), 'config')
     await $('#config').click()
     assert(await $('#micDeviceBox').isHidden())
+    await $('#settingsTab-control').click()
+    if (!(await $('#advanced').evaluate((node) => node.open))) await $('#advanced > summary').click()
     await $('#guide').check()
     await $('#apply').click()
     await $('#prompt').fill('use sunset')
@@ -153,6 +157,8 @@ try {
         : ['es-419', 'zh-CN', 'en']
     for (const nextLang of cycle) {
       await $('#language').click()
+      await $('#languageOptions').waitFor({ state: 'visible' })
+      await $('.languageOption[data-lang="' + nextLang.split('-')[0] + '"]').click()
       await page.waitForFunction(
         (l) => document.documentElement.lang === l && document.body.dataset.ready === 'yes',
         nextLang,

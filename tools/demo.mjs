@@ -9,6 +9,14 @@ const types = {
   mjs: 'text/javascript',
   js: 'text/javascript',
   html: 'text/html',
+  woff2: 'font/woff2',
+  woff: 'font/woff',
+  svg: 'image/svg+xml',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  webmanifest: 'application/manifest+json',
 }
 
 // Deliberate allowlist. Never serve the checkout, desktop bridge, env or dotfiles.
@@ -18,11 +26,15 @@ export function start(port = 4173) {
     if (url === '/') return res.writeHead(302, { Location: '/ui/index.html' }).end()
     if (url === '/favicon.ico') return res.writeHead(204).end()
     const file = url
+    // Serve every UI helper (including desktop-trial.mjs, launch.mjs and the
+    // rebuilt react-shell.js) plus the browser-side core modules imported by
+    // tests through /src/*.mjs. Keep traversal and hidden files rejected.
+    const allowedUiAsset = /^\/ui\/[A-Za-z0-9][A-Za-z0-9._-]*\.(?:html|css|mjs|js|woff2?|svg|png|jpe?g|webp|webmanifest)$/.test(file)
+    const allowedUiFont = /^\/ui\/fonts\/[A-Za-z0-9][A-Za-z0-9._-]*\.woff2?$/.test(file)
+    const allowedSrcModule = /^\/src\/[A-Za-z0-9][A-Za-z0-9._-]*\.mjs$/.test(file)
     if (
       !['HEAD', 'GET'].includes(req.method) ||
-      !/^\/(?:ui\/(?:(?:index|overlay)\.html|(?:style|ink|studio|glass|mono)\.css|(?:app|launch|mac-start|desktop-trial|window-preview|art|icons|language|lab|ink|liquid-glass|live-audio|media|activity|studio|ripple|moon-art|poster-file|ptt|overlay)\.mjs|react-shell\.js)|src\/(?:actions|background-browser|canvas-state|key-detect|live-paused|local|openai-models|paused-questions|planning-turn|private-apps|quick-command|quick-phrases|readiness|safety-floor|session|shortcuts|tlds|viewport|voice-test|activity|fast|workflows)\.mjs)$/.test(
-        file,
-      )
+      (!allowedUiAsset && !allowedUiFont && !allowedSrcModule)
     ) {
       res.writeHead(404).end()
       return
@@ -46,6 +58,6 @@ export function start(port = 4173) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const server = start(Number(process.env.PORT || 4173))
   server.once('listening', () =>
-    console.log('Open Skydive · http://127.0.0.1:' + server.address().port + '/ui/index.html'),
+    console.log('SIDiver · http://127.0.0.1:' + server.address().port + '/ui/index.html'),
   )
 }

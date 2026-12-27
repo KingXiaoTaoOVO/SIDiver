@@ -2,6 +2,14 @@
 
 SIDiver 是面向 Windows 的本地优先桌面 AI 副驾驶。它以 **Valen-Team/open-skydive**（Apache-2.0，v0.6.5）为稳定底座，吸收 **MiniSkydive** 的跨会话电脑记忆思路与 **Freefall** 的隐私最小化原则，融合 **ybouane/liquidglass** 的液态玻璃渲染、**saadkamal/opensky** 的多语言快捷指令，以及 **ThinkFlowLab/openSkydive**、**UllrAI/OpenSkydive** 的单色克制设计语言，并把界面、安装包和运行身份统一为 SIDiver。
 
+## 1.9.8 逐应用后台隐私涂黑与真实 UI 回归修复
+
+- **Windows 后台私有窗口涂黑**：新增 `privateWindowRects` 与按需 `includeApp` 窗口枚举（`OpenProcess` + `QueryFullProcessImageNameW`），即使焦点在普通应用，只要隐私清单中的应用窗口仍在屏幕上可见，就会在 `snapshotWithMeta` 的截图像素中填充为不透明黑（`[17,17,16,255]`），并把裁剪到当前选区的矩形作为 `maskRects` 传给无障碍读取器；普通截屏、实时画面、桌面控制观察、真实桌面试用与本地 AX 全部走同一管线，枚举结果按 80ms 缓存保持同帧一致。
+- **真实桌面试用审批卡修复**：`#feedback` 在 trial 期间重挂到 `#launchTrial` 后保持文档流，不再越出滚区或被 `.launchContent` 拦截「拒绝/允许」点击；`body.desktop` 下审批卡同样位于 dock 文档流中，使原生窗口按内容高度扩展；只有画布练习页（非 desktop）才把状态卡浮到 dock 上方。
+- **390px 窄屏画布工具栏修复**：窄屏隐藏「配色」标签、收紧按钮内边距与色点、移除分隔线，配色/还原/收藏按钮不再横向溢出画布，收藏按钮归一化坐标从 `x=1041` 回到 `x=922`（0–1000 内），本地演示和真实点击均可命中。
+- **开发服务器字体、设置入口与测试适配**：`tools/demo.mjs` 放行 `/ui/fonts/*.woff2` 并补齐字体/图片 MIME；修复从「桌面标注」「连接模型」「设置语音」、语音快捷键与自定义端点「更多设置」进入设置时未定位到对应页签的问题（统一由 `showSettingsTab` 处理打开动画竞态）；`check-incremental-ui.mjs` 适配设置四页签、`#advanced` 折叠面板、150ms 关闭动画与 trial 审批卡文档流断言；`check-ui.mjs`、`check-setup.mjs`、`check-dual-brain.mjs`、`check-moon.mjs` 适配四页签路由、新欢迎页与语言下拉。新增隐私窗口过滤、截图黑块像素与 `maskRects` 回归用例。
+- **能力对标文档**：新增 [`docs/ecosystem-2026-12.md`](docs/ecosystem-2026-12.md)，逐项对照 OpenAI Skydive 与 `opensky`、`openSkydive`、`open-skydive`、`Freefall`、`UllrAI/OpenSkydive` 的有效机制，列明已实现项、本轮增强项与仍存透明度差距（后台涂黑目前仅 Windows；无 API Key 故未做云端真实链路实测）。
+
 ## 1.9.7 内置 GitHub 自动更新通道
 
 - **默认启用自动更新**：主进程不再要求手动配置更新地址，默认连接 `https://github.com/KingXiaoTaoOVO/SIDiver/releases`（`KingXiaoTaoOVO/SIDiver`）。安装版启动约 15 秒后自动检查 `latest.json`，之后每 24 小时检查一次；发现新版本后自动下载 Windows 安装包并校验 SHA-256，校验通过即进入「已就绪」状态，点击「重启并更新」后由后台脚本静默覆盖安装并重新启动。
@@ -176,8 +184,8 @@ SIDiver 是面向 Windows 的本地优先桌面 AI 副驾驶。它以 **Valen-Te
 
 ## Windows 安装包
 
-- `out/SIDiver-1.9.7-windows-x64-installer.exe`：NSIS 安装版（每用户安装到 `%LOCALAPPDATA%\Programs\SIDiver`，无需管理员权限），带开始菜单快捷方式、卸载器与 `install-voice.cmd`。
-- `out/SIDiver-1.9.7-windows-x64-portable.zip`：免安装便携版，解压后运行 `SIDiver.exe`。
+- `out/SIDiver-1.9.8-windows-x64-installer.exe`：NSIS 安装版（每用户安装到 `%LOCALAPPDATA%\Programs\SIDiver`，无需管理员权限），带开始菜单快捷方式、卸载器与 `install-voice.cmd`。
+- `out/SIDiver-1.9.8-windows-x64-portable.zip`：免安装便携版，解压后运行 `SIDiver.exe`。
 - 安装包未做代码签名（本机构建，无签名证书），Windows SmartScreen 可能提示，选择“仍要运行”即可。
 - 已内置中英文离线语音包（约 128 MB，Streaming Zipformer int8，SHA-256 校验），首次启动即可离线语音识别，无需另装组件；`install-voice.cmd` 仍保留用于修复或重装语音包。
 - **自动更新**：默认每 24 小时检查 GitHub Releases（启动后约 15 秒首次检查），自动下载并校验新版本，在设置 → 更多点击「重启并更新」完成静默安装；可在同一页面关闭自动检查，或设置 `SIDIVER_UPDATE_URL` 覆盖更新通道。

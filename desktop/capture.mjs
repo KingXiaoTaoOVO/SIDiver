@@ -422,6 +422,37 @@ export async function snapshotWithMeta(platform, control, panel, region, signal,
   const pixels = cropped.toBitmap({ scaleFactor: 1 })
   if (pixels.length !== width * height * 4) throw Error('无效的屏幕尺寸')
   const fill = Buffer.from([239, 233, 228, 255])
+  const privateFill = Buffer.from([17, 17, 16, 255])
+  const area = viewport(display.bounds, region)
+  const privateMaskRects = []
+  for (const rect of Array.isArray(options?.privateMasks) ? options.privateMasks : []) {
+    if (![rect?.x, rect?.y, rect?.width, rect?.height].every(Number.isFinite) || rect.width <= 0 || rect.height <= 0)
+      continue
+    const captureSx = size.width / display.bounds.width
+    const captureSy = size.height / display.bounds.height
+    const outSx = width / w
+    const outSy = height / h
+    const left = Math.max(0, Math.floor(((rect.x - display.bounds.x) * captureSx - x) * outSx))
+    const top = Math.max(0, Math.floor(((rect.y - display.bounds.y) * captureSy - y) * outSy))
+    const right = Math.min(width, Math.ceil(((rect.x + rect.width - display.bounds.x) * captureSx - x) * outSx))
+    const bottom = Math.min(height, Math.ceil(((rect.y + rect.height - display.bounds.y) * captureSy - y) * outSy))
+    if (right <= left || bottom <= top) continue
+    for (let row = top; row < bottom; row++) {
+      pixels.fill(privateFill, (row * width + left) * 4, (row * width + right) * 4)
+    }
+    const clippedLeft = Math.max(area.x, Math.floor(rect.x))
+    const clippedTop = Math.max(area.y, Math.floor(rect.y))
+    const clippedRight = Math.min(area.x + area.width, Math.ceil(rect.x + rect.width))
+    const clippedBottom = Math.min(area.y + area.height, Math.ceil(rect.y + rect.height))
+    if (clippedRight > clippedLeft && clippedBottom > clippedTop) {
+      privateMaskRects.push({
+        x: clippedLeft,
+        y: clippedTop,
+        width: clippedRight - clippedLeft,
+        height: clippedBottom - clippedTop,
+      })
+    }
+  }
   const endBounds = { ...panel.getBounds() }
   const lastLayout = layout(endBounds)
   const last = lastLayout.mask
@@ -456,9 +487,9 @@ export async function snapshotWithMeta(platform, control, panel, region, signal,
   const rawPanels = sameBounds(startBounds, endBounds) ? [endBounds] : [startBounds, endBounds]
   return {
     frame: dataUrl,
-    area: viewport(display.bounds, region),
+    area,
     rawPanels,
-    maskRects,
+    maskRects: [...maskRects, ...privateMaskRects],
     panelMoved: !sameBounds(startBounds, endBounds),
   }
 }

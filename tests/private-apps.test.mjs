@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { normalizePrivateApps, isPrivateApp, MAX_PRIVATE_APPS } from '../src/private-apps.mjs'
+import { normalizePrivateApps, isPrivateApp, privateWindowRects, MAX_PRIVATE_APPS } from '../src/private-apps.mjs'
 import { createPrivateAppsStore } from '../desktop/private-apps.mjs'
 import { Session } from '../src/session.mjs'
 
@@ -17,6 +17,24 @@ test('normalizePrivateApps accepts arrays or newline text and removes duplicates
   assert.deepEqual(normalizePrivateApps(['a', 'ValidApp', 'validapp', 'x'.repeat(81)]), ['ValidApp'])
   assert.equal(normalizePrivateApps(Array.from({ length: 80 }, (_, i) => 'App' + i)).length, MAX_PRIVATE_APPS)
   assert.deepEqual(normalizePrivateApps(undefined), [])
+})
+
+test('privateWindowRects masks background private-app windows and excludes our own pid', () => {
+  const windows = [
+    { pid: 100, app: 'Notepad', rect: { x: 10, y: 20, width: 300, height: 200 } },
+    { pid: 200, app: 'KeePassXC', rect: { x: 400, y: 80, width: 320, height: 240 }, title: 'Passwords' },
+    { pid: 300, app: 'KeePassXC', rect: { x: 430, y: 80, width: 320, height: 240 }, title: 'Duplicate' },
+    { pid: 200, app: 'KeePassXC', rect: { x: 700, y: 80, width: 320, height: 240 } },
+    { pid: 400, app: 'Unknown', title: 'KeePassXC', rect: { x: 900, y: 80, width: 320, height: 240 } },
+    { pid: process.pid, app: 'KeePassXC', rect: { x: 0, y: 0, width: 50, height: 50 } },
+    { pid: 500, app: 'KeePassXC', rect: { x: 0, y: 0, width: 0, height: 50 } },
+  ]
+  assert.deepEqual(privateWindowRects(windows, ['KeePassXC'], process.pid), [
+    { x: 400, y: 80, width: 320, height: 240, app: 'KeePassXC' },
+    { x: 430, y: 80, width: 320, height: 240, app: 'KeePassXC' },
+    { x: 700, y: 80, width: 320, height: 240, app: 'KeePassXC' },
+  ])
+  assert.deepEqual(privateWindowRects(windows, []), [])
 })
 
 test('isPrivateApp matches exact names and product names containing the entry', () => {

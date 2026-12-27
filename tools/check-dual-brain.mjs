@@ -310,6 +310,9 @@ try {
   })
   const page = await app.firstWindow()
   const $ = (id) => page.locator('#' + id)
+  const tab = async (name) => {
+    if ((await $('settings').getAttribute('data-tab')) !== name) await $('settingsTab-' + name).click()
+  }
   const boot = () => page.evaluate(() => window.sky.call('boot'))
   const reset = () => $('reset').evaluate((button) => button.click())
   const allowCanvasInput = (allow) =>
@@ -444,7 +447,9 @@ try {
   scenario = 'verified'
   await $('reset').press('Enter')
   await $('config').press('Enter')
+  await tab('quick')
   await $('mode').selectOption('vision')
+  await tab('control')
   assert.equal(await $('verifyGoal').isChecked(), false)
   assert(await $('verifyGoal').isVisible())
   assert.equal(await $('incremental').isChecked(), false)
@@ -452,13 +457,17 @@ try {
   await $('guide').check()
   assert(await $('verifyGoal').isHidden())
   await $('guide').uncheck()
+  await tab('quick')
   await $('mode').selectOption('alternate')
+  await tab('control')
   assert(await $('verifyGoal').isHidden())
+  await tab('quick')
   assert(await $('brain').isVisible())
   assert(await $('incremental').isChecked())
   await $('brain').selectOption('dual')
   await $('mode').selectOption('vision')
   assert(await $('brain').isHidden())
+  await tab('control')
   assert.equal(await $('incremental').isChecked(), false)
   await $('incremental').check()
   await $('speed').selectOption('fast')
@@ -601,6 +610,7 @@ try {
 
   scenario = 'disabled'
   await $('config').press('Enter')
+  await tab('control')
   await $('verifyGoal').uncheck()
   await $('apply').press('Enter')
   await page.waitForFunction(() => document.querySelector('#settings').hidden)

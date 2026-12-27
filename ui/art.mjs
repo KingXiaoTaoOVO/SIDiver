@@ -40,8 +40,22 @@ const schemes = {
     '#221a37',
     '#ffebc6',
   ],
+  // Graphite / paper monochrome used by SIDiver onboarding and glass surfaces.
+  mono: [
+    '#171719',
+    '#48484a',
+    '#c9c9c3',
+    '#f4f4ef',
+    '#b9b9b3',
+    '#8c8c87',
+    '#64645f',
+    '#42423f',
+    '#262625',
+    '#111110',
+    '#f2f2ed',
+  ],
 }
-export function paint(canvas, theme) {
+export function paint(canvas, theme = 'mono') {
   const c = canvas.getContext('2d')
   canvas.width = 2400
   canvas.height = 1040
@@ -168,6 +182,8 @@ export function paint(canvas, theme) {
   }
 
   // A banked wing, suspension lines and harness.
+  const suspension = theme === 'mono' ? 'rgba(255,255,255,0.30)' : '#202f424f'
+  const wingShade = theme === 'mono' ? 'rgba(0,0,0,0.36)' : '#650d244f'
   c.save()
   c.translate(846, 78)
   c.rotate(-0.28)
@@ -175,10 +191,10 @@ export function paint(canvas, theme) {
     c.beginPath()
     c.moveTo(-94 + i * 31, 41 - 38 * Math.sin((Math.PI * i) / 6))
     c.lineTo(i < 3 ? -8 : 6, 118)
-    stroke('#202f424f', 0.75)
+    stroke(suspension, 0.75)
   }
   path('M-99 49 Q-87 -29 5 -33 Q89 -29 97 45 Q60 -2 -2 2 Q-60 -2 -99 49', colors[10])
-  path('M-99 49 Q-81 -15 5 -16 Q65 -15 97 45 Q54 -6 -2 2 Q-70 2 -99 49', '#650d244f')
+  path('M-99 49 Q-81 -15 5 -16 Q65 -15 97 45 Q54 -6 -2 2 Q-70 2 -99 49', wingShade)
   path('M-78 28Q-62 -8 -37 -26L-17 -31Q-35 -13 -42 8Z', colors[3])
   for (let i = 0; i < 17; i++) {
     const t = i / 16,
@@ -187,17 +203,21 @@ export function paint(canvas, theme) {
     c.beginPath()
     c.moveTo(x, -33 + 60 * a * a)
     c.quadraticCurveTo(x * 0.92, -17 + 51 * a * a, x, 2 + 36 * a * a)
-    stroke('#2e174221', 0.7)
+    stroke(theme === 'mono' ? 'rgba(17,17,16,0.24)' : '#2e174221', 0.7)
   }
   const dark = colors[9]
   circle(-2, 117, 4, dark)
   path('M-7 120L2 119 6 131 18 127 19 130 6 137 -6 136 -10 132Z', dark)
+  if (theme === 'mono') {
+    c.strokeStyle = '#e9e9e4'
+    c.lineWidth = 1.9
+  } else stroke(dark, 1.9)
   c.beginPath()
   c.moveTo(-5, 128)
   c.lineTo(-12, 114)
   c.moveTo(1, 126)
   c.lineTo(9, 111)
-  stroke(dark, 1.9)
+  c.stroke()
   c.restore()
 
   const pixels = c.getImageData(0, 0, canvas.width, canvas.height)

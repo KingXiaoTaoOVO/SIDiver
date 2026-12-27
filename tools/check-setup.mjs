@@ -63,6 +63,9 @@ try {
   const p = await app.firstWindow()
   p.setDefaultTimeout(6500)
   const $ = (s) => p.locator('#' + s)
+  const tab = async (name) => {
+    if ((await $('settings').getAttribute('data-tab')) !== name) await $('settingsTab-' + name).click()
+  }
   const boot = () => p.evaluate(() => window.sky.call('boot'))
   const errors = []
   p.on('pageerror', (e) => errors.push(e.message))
@@ -101,7 +104,8 @@ try {
   }
   if ((await boot()).standby) await $('launchBack').click()
   if (!mac) {
-    assert(await $('launchDemo').isVisible())
+    assert(await $('launchPractice').isVisible())
+    assert(await $('welcomeDesktop').isVisible())
     assert(await $('launchKey').isHidden())
     await $('welcomeDesktop').click()
   }
@@ -262,7 +266,12 @@ try {
   // the OS pointer and correctly trigger takeover mid-command on macOS.
   await p.bringToFront()
   const before = await boot()
-  await $(mac ? 'macExample' : 'launchDemo').evaluate((button) => button.click())
+  if (mac) await $( 'macExample').evaluate((button) => button.click())
+  else {
+    await $('launchPractice').evaluate((button) => button.click())
+    assert(await $('launch').isHidden())
+    await $('runDemo').evaluate((button) => button.click())
+  }
   await p.waitForFunction(() => document.querySelector('#feedback').dataset.phase === 'done').catch(async (error) => {
     throw Error('The offline demo did not finish: ' + await $('status').textContent(), { cause: error })
   })
@@ -289,6 +298,7 @@ try {
   await $('closeSettings').click()
   assert.equal(before.connection.source, 'default')
   await $('config').click()
+  await tab('model')
   await $('modelHelp').locator('summary').click()
   await $('provider').selectOption('ollama')
   assert.match(await $('testNote').innerText(), /内网 IP|private IP/)
@@ -349,11 +359,13 @@ try {
   assert.equal(after.defaultVisionSlot, 'alternate')
   assert.equal(await $('apiKey').inputValue(), '')
   assert(!(await readdir(profile)).includes('connection.json'))
+  await tab('quick')
   await $('mode').selectOption('alternate')
   assert((await $('notice').innerText()).includes('example.invalid'))
   await $('apply').click()
   await p.waitForFunction(() => document.querySelector('#model').innerText === 'example-vision')
   await $('config').click()
+  await tab('model')
   await $('modelHelp').locator('summary').click()
   assert.match(await $('clearConnection').innerText(), /清除临时连接|Clear temporary connection/i)
   await $('clearConnection').click()
@@ -364,6 +376,7 @@ try {
   assert.equal(before.model, afterClear.model)
   assert.equal(before.vision, afterClear.vision)
   {
+    await tab('model')
     await $('modelHelp').locator('summary').click()
     await $('provider').selectOption('openai')
     await $('openaiModel').selectOption('')
@@ -411,6 +424,7 @@ try {
         delete globalThis.testOriginalFetch
       })
     }
+    await tab('model')
     await $('modelHelp').locator('summary').click()
     await $('clearConnection').click()
     await p.waitForFunction(() => document.querySelector('#mode').value === 'local')
@@ -418,6 +432,7 @@ try {
   {
     const provider = 'deepseek',
       model = 'deepseek-flash'
+    await tab('model')
     await $('modelHelp').locator('summary').click()
     await $('provider').selectOption(provider)
     assert.equal(await $('modelId').inputValue(), model)
@@ -435,6 +450,7 @@ try {
     assert.equal(await $('speed').inputValue(), 'fast')
     assert(await $('incremental').isChecked())
     assert(await $('continuous').isChecked())
+    await tab('quick')
     await $('brain').selectOption('dual')
     await $('apply').click()
     await p.waitForFunction(() => document.getElementById('model').textContent === 'deepseek-flash')
@@ -443,12 +459,14 @@ try {
     assert.equal(settings.brain, 'dual')
     assert.equal(settings.continuous, true)
     await $('config').click()
+    await tab('model')
     await $('modelHelp').locator('summary').click()
     await $('clearConnection').click()
     await p.waitForFunction(() => document.querySelector('#mode').value === 'local')
   }
   {
     // Gemini Settings save -> disclosure -> switch to local Ollama (pure local + dual remote warning) -> clear.
+    await tab('model')
     await $('modelHelp').locator('summary').click()
     await $('provider').selectOption('gemini')
     assert.equal(await $('modelId').inputValue(), 'gemini-helium')
@@ -579,6 +597,7 @@ try {
     assert.equal(localState.chat.local, true)
     assert.equal(localState.gemini, undefined)
     assert(!JSON.stringify(localState).includes('AIzaSettingsGeminiTest99'))
+    await tab('quick')
     await $('brain').selectOption('single')
     assert.match(await $('notice').innerText(), /127\.0\.0\.1:11434/)
     assert.match(await $('notice').innerText(), /不回退|never fall back/)
@@ -587,6 +606,7 @@ try {
     if (localState.fastDecider) {
       assert.match(await $('notice').innerText(), /远端核验|remote verifier/)
     }
+    await tab('model')
     await $('modelHelp').locator('summary').click()
     await $('clearConnection').click()
     await p.waitForFunction(() => document.querySelector('#mode').value === 'local')

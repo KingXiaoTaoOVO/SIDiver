@@ -27,7 +27,7 @@ import { searchNotes } from './notes-search.mjs'
 import { appPreferences, bindPreferences } from './app-preferences.mjs'
 import { createPrivateAppsStore } from './private-apps.mjs'
 import { writeReadiness } from './readiness.mjs'
-import { isPrivateApp } from '../src/private-apps.mjs'
+import { isPrivateApp, privateWindowRects } from '../src/private-apps.mjs'
 import { isSummaryCommand, isUndoCommand, summarizeLastTask, undoDoneText } from '../src/quick-command.mjs'
 import { createComputerMemoryStore } from '../src/computer-memory.mjs'
 import { clientCommand, registration } from './mcp-clients.mjs'
@@ -107,6 +107,7 @@ import { claimSingleInstance, revealWindow } from './single-instance.mjs'
 import { applyPanelBounds, applyStudioBounds, assertScreenUnlocked, createGuideEscape, registerShortcuts, sameWindowUrl, shouldMinimizeOnClose } from './window-policy.mjs'
 import { trackScroll } from './undo.mjs'
 import { appBundles, layoutCommand, windowLayout, windowsOpenTargets } from './window-layout.mjs'
+import { windowsLayoutApi } from './window-layout-windows.mjs'
 import { createMacKeyStateReader, macScreenLocked } from './macos.mjs'
 import { acceleratorToPhysicalKeys } from '../src/shortcuts.mjs'
 import { createMacPermissionRequest } from './mac-permissions.mjs'
@@ -363,7 +364,10 @@ async function image(signal, compact = false, { hideInk = false } = {}) {
   if (control) {
     assertNotPrivateApp()
     control.assertDisplay()
-    return snapshot(electron, control, win, session.config.region, signal, compact, { overlay: overlayCaptureGuard })
+    return snapshot(electron, control, win, session.config.region, signal, compact, {
+      overlay: overlayCaptureGuard,
+      privateMasks: currentPrivateMasks(),
+    })
   }
   let native
   try {
@@ -436,6 +440,7 @@ const localAx = createLocalAxAccess({
   resolvePid: resolveAxPid,
   getArea: () => control?.area ?? null,
   getPanels: () => (win && !win.isDestroyed() ? [win.getBounds()] : []),
+  getMaskRects: () => currentPrivateMasks(),
   getDisplay: () => axDisplayMeta(control?.display),
   getDisplays: axDisplaysMeta,
   getCollector: getAxCollector,
@@ -498,6 +503,7 @@ async function observeFrame(task, signal, compact) {
           control.assertDisplay()
           const meta = await snapshotWithMeta(electron, control, win, session.config.region, sig, cmp, {
             overlay: overlayCaptureGuard,
+            privateMasks: currentPrivateMasks(),
           })
           after = performance.now()
           return meta
@@ -987,6 +993,27 @@ function saveReadiness(report) {
 
 function privateAppsSnapshot() {
   return privateAppsStore ? privateAppsStore.list() : []
+}
+
+// Background windows of private apps are painted opaque even when another
+// application has focus. A short cache keeps multi-capture frames consistent
+// without enumerating windows for every single-pixel helper call.
+let privateMaskApi = null
+let privateMaskCache = { at: -Infinity, key: '', rects: [] }
+function currentPrivateMasks() {
+  const list = session?.config?.privateApps
+  if (process.platform !== 'win32' || !control || !Array.isArray(list) || !list.length) return []
+  const key = list.join('\n')
+  const now = performance.now()
+  if (now - privateMaskCache.at < 80 && privateMaskCache.key === key) return privateMaskCache.rects
+  try {
+    privateMaskApi ??= windowsLayoutApi({ screen: electron.screen })
+    const rects = privateWindowRects(privateMaskApi.onScreenWindows({ includeApp: true }), list, process.pid)
+    privateMaskCache = { at: now, key, rects }
+    return rects
+  } catch {
+    return []
+  }
 }
 function activeApplication() {
   if (!control || selecting || sharedLive || trayController.captureBlocked()) return
@@ -4133,6 +4160,7 @@ function register() {
             if (process.platform === 'darwin' && systemPreferences.getMediaAccessStatus('screen') !== 'granted') return null
             const frame = await snapshot(electron, activeControl, win, session.config.region, signal, false, {
               overlay: overlayCaptureGuard,
+              privateMasks: currentPrivateMasks(),
             })
             return digest(frame)
           }
@@ -4707,6 +4735,7 @@ else app.whenReady().then(async () => {
         control.assertDisplay()
         return snapshot(electron, control, win, session.config.region, signal, false, {
           overlay: overlayCaptureGuard,
+          privateMasks: currentPrivateMasks(),
         })
       },
       annotate: (a) => {

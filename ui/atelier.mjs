@@ -23,6 +23,30 @@ const MORE_IDS = new Set([
   'reopenLaunchBox',
 ])
 
+export function showSettingsTab(tab, focus = null) {
+  const settings = document.getElementById('settings')
+  if (!settings) return
+  pendingTab = tab
+  pendingFocus = focus
+  if (settings.hidden) return
+  // If the sheet just opened in this task, its MutationObserver will consume
+  // pendingTab at the microtask checkpoint. Otherwise apply it now.
+  queueMicrotask(() => {
+    if (settings.hidden || pendingTab !== tab) return
+    pendingTab = null
+    pendingFocus = null
+    setTab(settings, tab, { scroll: false })
+    const body = settings.querySelector('.atlSettingsBody')
+    const target = focus ? document.getElementById(focus) : null
+    if (target && body) {
+      requestAnimationFrame(() => {
+        body.scrollTop = Math.max(0, target.offsetTop - 14)
+        target.focus({ preventScroll: true })
+      })
+    }
+  })
+}
+
 function groupFor(el) {
   if (MODEL_IDS.has(el.id)) return 'model'
   if (CONTROL_IDS.has(el.id)) return 'control'
@@ -143,18 +167,23 @@ function installTabRouting() {
   document.documentElement.dataset.atelierRouting = '1'
   const routes = {
     connection: { tab: 'model', focus: null },
+    launchCustomMore: { tab: 'model', focus: 'baseUrl' },
     setupVoice: { tab: 'model', focus: 'voiceBox' },
     config: { tab: 'quick' },
     more: { tab: 'quick' },
     computer: { tab: 'quick' },
-    launchSettings: { tab: 'quick' },
   }
   document.addEventListener(
     'click',
     (event) => {
       const target = event.target instanceof Element ? event.target.closest('button') : null
       if (!target || !target.id) return
-      const route = routes[target.id]
+      let route = routes[target.id]
+      if (target.id === 'launchSettings') {
+        const voiceOpen = !document.getElementById('launchAudio')?.hidden
+        const modelOpen = !document.getElementById('launchDesktop')?.hidden
+        route = { tab: voiceOpen || modelOpen ? 'model' : 'quick' }
+      }
       if (!route) return
       pendingTab = route.tab
       pendingFocus = route.focus || null
