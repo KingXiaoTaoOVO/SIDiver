@@ -2123,6 +2123,6 @@ test('desktop/main.mjs guards idle takeover and local-mode cloud Live screen sha
     /const liveActiveAction = Boolean\(\(session\.controller && session\.task\?\.live\) \|\| (?:geminiLive|live)\?\.pendingCalls\.size > 0\)/,
   )
   assert.match(mainSrc, /if \(!onPanel && liveActiveAction\) (?:geminiLive|live)\?\.interrupt\('takeover'\)/)
-  assert.match(mainSrc, /if \(session\.config\.mode === 'local' && !session\.config\.guide\)/)
-  assert.match(mainSrc, /if \(hasInput && task\.config\.mode === 'local'\)/)
+  assert.match(mainSrc, /if \(session\.config\.mode === 'local' && !session\.config\.guide && live\?\.protocol\?\.id !== 'local'\)/)
+  assert.match(mainSrc, /if \(hasInput && task\.config\.mode === 'local' && live\.provider !== 'local-live'\)/)
 })

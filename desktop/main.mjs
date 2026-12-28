@@ -9,6 +9,10 @@ import { DuplexPreview } from './duplex-preview.mjs'
 import { AudioCoordinator, speechEvidence, SpeechTurns } from './duplex.mjs'
 import { applyPausedChoice, formatLiveState } from '../src/live-paused.mjs'
 import { LiveSession, liveFrameSettings, liveOptions, LIVE_INPUT_SAMPLE_RATE, submitLiveProposal } from './live/index.mjs'
+import { LocalLiveProtocol, LocalLiveSocket } from './live/providers/local.mjs'
+
+const LIVE_LOCAL_FRAME_NOTE =
+  '\n\n[Live frame note: the black strip at the bottom of the newest image shows an 8-digit frame ID. Never click, type, mark, or point at that footer. Submit only one UI interaction per response (for example one click, or one click plus typing into that target). Do not include done until the new screen confirms the goal is complete.]'
 import {
   OpenAiRealtimeSession,
   normalizeOpenAiRealtimeModel,
@@ -322,6 +326,25 @@ function activeSpeechConfig(speed = session.config.speed) {
     hotwords: speechHotwords,
     speed,
     ready: selection.ready,
+  }
+}
+
+function localLiveStatus() {
+  const speech = activeSpeechConfig()
+  let visionReady = false
+  let model = ''
+  try {
+    const slot = session?.config?.modelSlot || defaultVisionSlot(config)
+    const vision = slot ? selectModel(config, slot) : null
+    visionReady = Boolean(vision && !vision.textOnly)
+    model = vision?.model || ''
+  } catch {}
+  return {
+    configured: Boolean(speech.ready && visionReady),
+    speechReady: Boolean(speech.ready),
+    visionReady,
+    speechPack: speech.pack || '',
+    model: model ? '离线 ASR + ' + model : '离线 ASR',
   }
 }
 
@@ -2479,7 +2502,7 @@ async function planLiveProposal(task, signal) {
       throw Error('实时语音轮次已失效，已取消操作')
     }
     const hasInput = live.actions.some((a) => !visibleOnly.has(a.name))
-    if (hasInput && task.config.mode === 'local') {
+    if (hasInput && task.config.mode === 'local' && live.provider !== 'local-live') {
       throw Error('纯本地模式下禁止通过云端 Live 执行桌面输入')
     }
     if (hasInput && (!control || !active.screenSharing)) {
@@ -2670,7 +2693,66 @@ async function startLive(options = {}) {
       throw e
     }
   }
-  const settings = liveOptions(config, options, electron.nativeImage, captureLiveFrame)
+  let settings
+  if (provider === 'local') {
+    const speech = activeSpeechConfig(session.config.speed)
+    if (!speech.ready || !speech.path) throw Error('本地实时语音需要先安装可用的离线语音包')
+    const slot = session.config.modelSlot || defaultVisionSlot(config)
+    let vision = null
+    try {
+      vision = slot ? selectModel(config, slot) : null
+    } catch {}
+    if (!vision || vision.textOnly) throw Error('本地实时语音需要先配置可用的视觉模型')
+    const { frameIntervalMs, tagOptions } = liveFrameSettings(options)
+    const plan = (task, signal) => {
+      const planner = nativePlanner(slot, vision)
+      const cfg = session.config
+      return planner(
+        {
+          goal: task.goal + LIVE_LOCAL_FRAME_NOTE,
+          rounds: task.rounds,
+          history: task.history,
+          memory: [],
+          voice: true,
+          activity: { route: 'local-live' },
+          config: {
+            ...cfg,
+            mode: 'vision',
+            desktop: true,
+            guide: cfg.guide === true,
+            continuous: false,
+            incremental: false,
+            fastDecision: false,
+            axTree: false,
+            localAx: false,
+            localOcr: false,
+            verifyGoal: false,
+          },
+        },
+        task.image,
+        signal,
+      )
+    }
+    settings = {
+      apiKey: 'local',
+      protocol: new LocalLiveProtocol({
+        speech: {
+          dir: speech.path,
+          pack: speech.pack,
+          language: speech.language,
+          hotwords: speech.hotwords,
+        },
+        plan,
+      }),
+      model: 'offline-asr + ' + vision.model,
+      frameIntervalMs,
+      maxFrameAgeMs: 5000,
+      tagFrame: (frame, id) => tagLiveFrame(electron.nativeImage, frame, id, tagOptions),
+      Socket: LocalLiveSocket,
+    }
+  } else {
+    settings = liveOptions(config, options, electron.nativeImage, captureLiveFrame)
+  }
   const needsMic = !settings.protocol || settings.protocol.inputMode === 'microphone'
   stopLive('restarting')
   const run = liveRun
@@ -2754,7 +2836,7 @@ function setLiveScreenShare(options = {}) {
   if (options?.consent !== true) throw Error('请先确认共享选区画面说明后再开启')
   if (!live?.ready) throw Error('请先开启实时语音连接')
   if (!control) throw Error('请先开启桌面控制或桌面标注，再开启画面共享')
-  if (session.config.mode === 'local' && !session.config.guide) {
+  if (session.config.mode === 'local' && !session.config.guide && live?.protocol?.id !== 'local') {
     throw Error('纯本地模式下禁止开启云端画面共享，请切换到视觉模式或开启仅标注模式')
   }
   live.setScreenSharing(true)
@@ -3482,6 +3564,7 @@ function capabilities() {
     goalVerifier: goalVerifier ? { name: goalVerifier.name, endpoint: goalVerifier.endpoint } : null,
     defaultVisionSlot: defaultVisionSlot(config),
     ...speechStatus(),
+    localLive: localLiveStatus(),
     speechWarmup: speechWarmupEnabled,
     speechWarmupDisabledByEnv: process.env.SKYDIVE_SPEECH_WARMUP === '0',
     tts: tts.status(),

@@ -1844,6 +1844,6 @@ test('desktop/main.mjs and tools/stage-app.mjs register OpenAI Realtime and enfo
   assert.match(mainSrc, /resolveOpenAiRealtimeApiKey\(config\)/)
   assert.match(mainSrc, /id: 'openai-realtime'/)
   assert.match(mainSrc, /createOverlayCaptureGuard/)
-  assert.match(mainSrc, /if \(hasInput && task\.config\.mode === 'local'\)/)
-  assert.match(mainSrc, /if \(session\.config\.mode === 'local' && !session\.config\.guide\)/)
+  assert.match(mainSrc, /if \(hasInput && task\.config\.mode === 'local' && live\.provider !== 'local-live'\)/)
+  assert.match(mainSrc, /if \(session\.config\.mode === 'local' && !session\.config\.guide && live\?\.protocol\?\.id !== 'local'\)/)
 })

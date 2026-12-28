@@ -3398,6 +3398,7 @@ function refreshMcpBridge(next = mcpBridgeState, errorMessage = '') {
 }
 
 function liveName(provider) {
+  if (provider === 'local') return pick('Local Live', '本地实时', 'Voz local')
   return provider === 'openai' ? 'OpenAI Realtime' : provider === 'qwen' ? 'Qwen Live' : 'Gemini Live'
 }
 
@@ -3405,7 +3406,7 @@ function selectedLiveProvider() {
   if (cfg.mode === 'qwen-live') return 'qwen'
   if (
     (liveState.ready || liveState.state === 'connecting') &&
-    ['openai', 'gemini', 'qwen'].includes(liveState.provider)
+    ['openai', 'gemini', 'qwen', 'local'].includes(liveState.provider)
   ) {
     return liveState.provider
   }
@@ -3413,6 +3414,7 @@ function selectedLiveProvider() {
   if (caps.qwenLive && (caps.qwenLive.preferred || !caps.geminiLive && !caps.openaiRealtime)) return 'qwen'
   if (caps.geminiLive?.configured) return 'gemini'
   if (caps.openaiRealtime?.configured) return 'openai'
+  if (caps.localLive || !caps.qwenLive) return 'local'
   return 'gemini'
 }
 
@@ -3459,12 +3461,22 @@ function refreshLive() {
   box.hidden = false
   const provider = selectedLiveProvider()
   const isOpenAi = provider === 'openai'
+  const isLocal = provider === 'local'
   const providerSelect = $('liveProvider')
   if (providerSelect) {
+    const localOption = providerSelect.querySelector?.('option[value="local"]')
+    if (localOption) localOption.textContent = pick('Local Live', '本地实时语音', 'Voz local')
     providerSelect.value = provider
     providerSelect.disabled = liveBusy
   }
-  const voiceInfo = isOpenAi
+  const voiceInfo = isLocal
+    ? caps.localLive || {
+        configured: false,
+        speechReady: false,
+        visionReady: false,
+        model: '离线 ASR',
+      }
+    : isOpenAi
     ? caps.openaiRealtime || {
         configured: false,
         model: 'gpt-realtime-2.1',
@@ -3518,12 +3530,34 @@ function refreshLive() {
     }
     voiceSelect.disabled = liveBusy || connected || connecting
   }
+  const keyLabel = $('liveKeyLabel')
+  if (keyLabel) keyLabel.textContent = isLocal ? pick('Engine status', '引擎状态', 'Estado del motor') : t('密钥状态')
   const keyStatus = $('liveKeyStatus')
   if (keyStatus) {
     keyStatus.dataset.ready = info.configured ? 'yes' : 'no'
-    keyStatus.textContent = qwen ? refreshQwenForm() : isOpenAi
-      ? t(info.configured ? '官方 OpenAI 密钥已就绪' : '缺少官方 OpenAI 密钥')
-      : t(info.configured ? 'Gemini 密钥已就绪' : '缺少 Gemini 密钥')
+    keyStatus.textContent = isLocal
+      ? pick(
+          info.configured
+            ? 'Offline speech and vision ready'
+            : !info.speechReady
+              ? 'Offline speech pack missing'
+              : 'Vision model missing',
+          info.configured
+            ? '离线语音与视觉模型已就绪'
+            : !info.speechReady
+              ? '缺少离线语音包'
+              : '缺少视觉模型',
+          info.configured
+            ? 'Voz sin conexión y visión listos'
+            : !info.speechReady
+              ? 'Falta el paquete de voz sin conexión'
+              : 'Falta el modelo visual',
+        )
+      : qwen
+        ? refreshQwenForm()
+        : isOpenAi
+          ? t(info.configured ? '官方 OpenAI 密钥已就绪' : '缺少官方 OpenAI 密钥')
+          : t(info.configured ? 'Gemini 密钥已就绪' : '缺少 Gemini 密钥')
   }
   const displayId = cfg.displayId ?? cfg.region?.displayId
   const missing = displayId != null && !caps.displays?.some((d) => String(d.id) === String(displayId))
@@ -3534,6 +3568,27 @@ function refreshLive() {
   if (qwen && !info.configured) {
     $('liveBadge').textContent = $('liveStatus').textContent = t('未连接')
     $('liveDisclosure').textContent = ''
+  } else if (isLocal) {
+    $('liveDisclosure').textContent = pick(
+      `Local Live is off by default. While connected, microphone audio stays on this device for on-device streaming speech recognition. Screen sharing of ${area} (with the assistant panel masked) stays off until you enable it separately; only then are frames sent to your configured vision model (${info.model}) to plan actions, and every action still follows the approval policy. Without screen sharing it only listens for instructions and never executes desktop input.`,
+      `本地实时语音默认关闭。连接后麦克风音频只在本机进行离线流式语音识别。${area} 画面（已遮罩助手面板）需另行开启后才会发送给你当前配置的视觉模型（${info.model}）规划操作，所有操作仍遵守审批策略；未开启画面共享时仅监听指令，不执行桌面输入。`,
+      `La voz local está desactivada de forma predeterminada. Al conectar, el audio del micrófono permanece en este dispositivo para el reconocimiento de voz sin conexión. La pantalla de ${area} (con el panel del asistente oculto) solo se comparte si lo activas por separado; solo entonces se envían fotogramas a tu modelo visual configurado (${info.model}) para planificar acciones, que siguen la política de aprobación. Sin pantalla compartida solo escucha instrucciones y nunca ejecuta acciones en el escritorio.`,
+    )
+    const status = sharing
+      ? pick('Connected · screen share', '已连接 · 画面共享', 'Conectado · pantalla compartida')
+      : connected
+        ? pick('Connected · mic only', '已连接 · 仅语音', 'Conectado · solo micrófono')
+        : connecting
+          ? pick('Starting…', '正在启动…', 'Iniciando…')
+          : pick('Off', '未开启', 'Desactivado')
+    $('liveBadge').textContent = status
+    $('liveStatus').textContent = sharing
+      ? pick('Local Live + screen sync active', '本地语音 + 画面同步已开启', 'Voz local y pantalla sincronizadas')
+      : connected
+        ? pick('Local Live connected (microphone only)', '本地语音已连接（仅语音）', 'Voz local conectada (solo micrófono)')
+        : connecting
+          ? pick('Starting Local Live…', '正在启动本地实时语音…', 'Iniciando voz local…')
+          : pick('Not connected', '未连接', 'Sin conexión')
   } else if (qwen) {
     const recipient = pick('Alibaba Cloud', '阿里云百炼', 'Alibaba Cloud')
     const inputData = !typed
@@ -3583,7 +3638,7 @@ function refreshLive() {
   $('liveInterrupt').hidden = !speaking && !(connected && qwen)
   $('liveInterrupt').textContent = pick('Interrupt', '中断', 'Interrumpir')
   const screenToggle = $('liveScreenToggle')
-  const canShareScreen = !missing && cfg.desktop && (cfg.mode === 'vision' || qwenOnly || cfg.guide)
+  const canShareScreen = !missing && cfg.desktop && (cfg.mode === 'vision' || qwenOnly || cfg.guide || isLocal)
   screenToggle.checked = sharing
   screenToggle.disabled = liveBusy || !connected || (!sharing && !canShareScreen)
   const note = $('liveNote')
@@ -3593,6 +3648,18 @@ function refreshLive() {
       '请输入百炼 API 密钥和北京地域的业务空间 ID。',
       'Ingresa una clave de DashScope y el ID del espacio de trabajo de Pekín.',
     )
+  } else if (isLocal && !info.speechReady) {
+    note.textContent = pick(
+      'Install or select an offline speech pack in Voice & control options first.',
+      '请先在“语音与操作选项”中安装或选择可用的离线语音包。',
+      'Instala o selecciona primero un paquete de voz sin conexión en Voz y controles.',
+    )
+  } else if (isLocal && !info.visionReady) {
+    note.textContent = pick(
+      'Configure a vision model in Model settings before starting Local Live.',
+      '请先在模型设置中配置可用的视觉模型，再开启本地实时语音。',
+      'Configura un modelo visual en Ajustes de modelo antes de iniciar la voz local.',
+    )
   } else if (!info.configured) {
     note.textContent = isOpenAi
       ? t('请先在模型设置中配置官方 OpenAI API 密钥（不支持代理网关或 ChatGPT 订阅登录），再开启 OpenAI Realtime。')
@@ -3600,9 +3667,21 @@ function refreshLive() {
   } else if (qwen && (!connected || !cfg.desktop)) {
     note.textContent = pick('Apply the desktop settings first, then connect and enable screen sharing.', '如需操作电脑，先应用桌面设置，再连接并开启画面共享。', 'Aplica los ajustes del escritorio, conecta y activa la pantalla compartida.')
   } else if (!connected) {
-    note.textContent = t('开启实时语音后可语音对话；如需查看画面并执行受控桌面动作，请另行勾选画面共享。')
+    note.textContent = isLocal
+      ? pick(
+          'Start Local Live to talk hands-free. Enable screen sharing separately to see the selected area and execute approved desktop actions.',
+          '开启本地实时语音后可连续收音对话；如需查看画面并执行受控桌面动作，请另行勾选画面共享。',
+          'Inicia la voz local para hablar sin usar las manos. Activa la pantalla compartida por separado para ver el área seleccionada y ejecutar acciones aprobadas.',
+        )
+      : t('开启实时语音后可语音对话；如需查看画面并执行受控桌面动作，请另行勾选画面共享。')
   } else if (!cfg.desktop) {
-    note.textContent = t('当前未开启桌面控制或标注，仅允许语音对话，不会发送画面或执行桌面输入。')
+    note.textContent = isLocal
+      ? pick(
+          'Desktop control is off. Turn on desktop control or annotation before sharing the screen.',
+          '当前未开启桌面控制或标注，本地实时语音无法查看画面或执行桌面操作。',
+          'El control del escritorio está desactivado. Actívalo antes de compartir la pantalla.',
+        )
+      : t('当前未开启桌面控制或标注，仅允许语音对话，不会发送画面或执行桌面输入。')
   } else if (missing) {
     note.textContent = pick('Select the display again before sharing.', '请重新选择屏幕后再共享。', 'Vuelve a elegir la pantalla antes de compartir.')
   } else if (!canShareScreen) {

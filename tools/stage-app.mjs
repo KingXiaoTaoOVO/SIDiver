@@ -31,7 +31,7 @@ const lock = read(join(root, 'package-lock.json')).packages
 const modules = join(root, 'node_modules')
 const sources = {
   'desktop/live': ['config.mjs', 'follow-up.mjs', 'index.mjs', 'interruption.mjs', 'session.mjs', 'tools.mjs'],
-  'desktop/live/providers': ['qwen.mjs', 'gemini.mjs'],
+  'desktop/live/providers': ['qwen.mjs', 'gemini.mjs', 'local.mjs'],
   'desktop/live/streams': ['synthetic.mjs'],
   desktop: [
     'action-stream.mjs',
