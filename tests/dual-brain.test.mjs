@@ -731,6 +731,48 @@ test('dual-brain smart policy runs low-risk click and separately verified type, 
   }
 })
 
+test('dual-brain full-auto without a risk-vote model performs a reviewed click without approval', async () => {
+  // Full-auto dual without a separate risk-vote model still performs a
+  // reviewed click directly (no approval card).
+  {
+    const performed = []
+    let asked = 0
+    const session = new Session(
+      {
+        focusToken: () => 'browser',
+        focusName: () => 'Firefox',
+        plan(task) {
+          task.observe({ hash: String(task.rounds) })
+          task.setReviewer(() => {})
+          if (task.rounds === 1) return [{ name: 'click', x: 250, y: 400 }]
+          return [{ name: 'done', text: 'Done' }]
+        },
+        ask() {
+          asked++
+          return new Promise(() => {})
+        },
+        recordAction() {},
+        perform: (a) => performed.push(a),
+      },
+      () => {},
+    )
+    session.config = {
+      ...defaults,
+      mode: 'vision',
+      desktop: true,
+      brain: 'dual',
+      fastDecision: false,
+      askPolicy: 'auto',
+      quick: false,
+    }
+    const work = session.submit('Click the button')
+    for (let i = 0; i < 80 && !performed.length; i++) await new Promise((r) => setTimeout(r, 10))
+    assert.deepEqual(performed.map((a) => a.name), ['click'])
+    assert.equal(asked, 0)
+    await work
+  }
+})
+
 test('matchObservedLabel resolves unique exact or padded OCR hits and rejects ambiguous overlaps', () => {
   const labels = [
     { text: 'Search', x: 150, y: 40, width: 60, height: 24 },

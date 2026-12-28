@@ -14,6 +14,21 @@ import {
 
 const deepseek = { incremental: true, speed: 'fast', mode: 'vision', modelSlot: 'deepseek' }
 const dual = { ...deepseek, brain: 'dual' }
+test('final speech accepts an open-ended compound tail instead of rejecting it as changed', async (t) => {
+  const { flow } = setup(t, { ...deepseek, desktop: true })
+  flow.update('点击保存按钮然后')
+  t.mock.timers.tick(200)
+  flow.finish('点击保存按钮然后确认')
+  assert.equal(flow.finalText, '点击保存按钮然后确认')
+  assert.equal(flow.sequence, true)
+  const units = flow.units
+  assert.equal(units.length, 2)
+  assert.equal(units[0].gesture, 'click')
+  assert.equal(units[1].gesture, 'other')
+  assert.equal(units[1].goal, '确认')
+  assert.equal(flow.closed, false)
+})
+
 const two = 'Click Sunset then click Forest'
 const three = two + ' then click Inbox'
 const click = () => ({ name: 'click', x: 150, y: 300 })

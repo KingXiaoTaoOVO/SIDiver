@@ -113,13 +113,13 @@ export function voiceUnit(text) {
   return { ...intent, goal }
 }
 
-export function splitSpeech(text) {
+export function splitSpeech(text, { lenient = false } = {}) {
   if (typeof text !== 'string' || !text.trim() || text.length > 480 || vetoSpeech(text)) return null
   const parts = text.trim().split(boundary)
   if (parts.length < 2 || parts.length > 8 || parts.some((p) => !p.trim())) return null
   const units = parts.map(voiceUnit)
   const last = parts.at(-1)
-  if (!units.at(-1) && !nextVerb.test(last)) return null
+  if (!units.at(-1) && !(lenient ? last.trim() : nextVerb.test(last))) return null
   if (units.slice(0, -1).some((u) => !u)) return null
   // Leave an open-ended final clause to the normal same-model planner.
   if (!units.at(-1)) units[units.length - 1] = { key: normalized(last), goal: last, gesture: 'other' }
@@ -480,7 +480,11 @@ export class VoiceFlow {
       this.stage('revising')
       text = edit.text
     }
-    const units = splitSpeech(text)
+    // Final speech may end with an open-ended clause ("...然后确认") that is not
+    // in the narrow literal click grammar. Keep the spoken prefix and hand the
+    // tail to the full-context planner instead of rejecting the turn as
+    // "changed" before the first action can run.
+    const units = splitSpeech(text, { lenient: true })
     if (!this.matches(units)) throw changed()
     if (
       units &&

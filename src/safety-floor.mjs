@@ -672,10 +672,20 @@ export function evaluateApproval(a, config, ctx = {}) {
   if (policy === 'auto') {
     let ok = false
     if (config.brain === 'dual') {
-      // Dual-brain keeps its independent reviewer veto and low-risk vote.
-      if (config.fastDecision && ctx.risk === 'low') {
-        if (a.name === 'click' || a.name === 'doubleClick' || a.name === 'rightClick') ok = Boolean(ctx.crossCheck)
-        else if (a.name === 'type' || a.name === 'drag' || a.name === 'key') ok = ctx.focus != null
+      // Dual-brain full-auto: the independent reviewer still vetoes every
+      // click before dispatch (Session.crossCheck). A separate risk-vote model
+      // (fastDecision) is optional for this policy; when present, its low-risk
+      // vote is additionally required. Without it, the deterministic safety
+      // floor above and the verified focus/cross-check gate remain in force.
+      if (config.fastDecision) {
+        if (ctx.risk === 'low') {
+          if (a.name === 'click' || a.name === 'doubleClick' || a.name === 'rightClick') ok = Boolean(ctx.crossCheck)
+          else if (a.name === 'type' || a.name === 'drag' || a.name === 'key') ok = ctx.focus != null
+        }
+      } else if (a.name === 'click' || a.name === 'doubleClick' || a.name === 'rightClick') {
+        ok = Boolean(ctx.crossCheck)
+      } else if (a.name === 'type' || a.name === 'drag' || a.name === 'key') {
+        ok = ctx.focus != null
       }
     } else if (config.brain === 'single') {
       if (a.name === 'click' || a.name === 'doubleClick' || a.name === 'rightClick') ok = true

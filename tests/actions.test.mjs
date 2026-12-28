@@ -470,6 +470,17 @@ test('safety floor is unwaivable across always/smart/turbo and handles terminals
   assert.equal(turboSend.requiresReview, false)
   assert.equal(turboSend.safetyFloor, null)
 
+  // Dual-brain full-auto without a separate risk-vote model still auto-runs
+  // routine actions after the independent target reviewer agrees; safety floor
+  // and the missing-reviewer veto remain unchanged.
+  const dualAuto = { desktop: true, mode: 'vision', brain: 'dual', askPolicy: 'auto', fastDecision: false }
+  const dualClick = action({ name: 'click', x: 120, y: 80 })
+  assert.equal(evaluateApproval(dualClick, dualAuto, { focus: 'app', crossCheck: true }).requiresReview, false)
+  assert.equal(evaluateApproval(dualClick, dualAuto, { focus: 'app', crossCheck: false }).requiresReview, true)
+  assert.equal(evaluateApproval(dualClick, dualAuto, { focus: 'app', crossCheck: true, observedLabel: 'Delete' }).requiresReview, true)
+  assert.equal(evaluateApproval(action({ name: 'type', text: 'draft' }), dualAuto, { focus: 'app' }).requiresReview, false)
+  assert.equal(evaluateApproval(action({ name: 'type', text: 'draft' }), dualAuto, { focus: null }).requiresReview, true)
+
   // Bookmarks button is NOT blocked by keyword floor and can auto-run in smart when locally labeled.
   const bookmarksClick = action({ name: 'click', x: 120, y: 80, [observedLabel]: 'Bookmarks' })
   const smartBookmarks = evaluateApproval(

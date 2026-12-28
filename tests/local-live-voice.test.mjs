@@ -250,6 +250,47 @@ test('Local Live absorbs a spoken continuation during early execution and plans 
   await waitFor(() => protocol.working === false)
 })
 
+test('Local Live never aborts an in-flight click for unrelated ASR speech; it runs that speech afterwards', async (t) => {
+  let releaseFirst
+  const plans = []
+  const entries = []
+  const { live, fake, protocol } = await connect(t, {
+    extra: {
+      speculative: true,
+      speculativeExec: true,
+      speculativeDelayMs: 10,
+      speculativeExecStableMs: 25,
+      finalCoalesceMs: 10,
+    },
+    plan: async (task) => {
+      plans.push(task)
+      return [{ name: 'click', x: 10, y: 20 }, { name: 'done', text: '已点击保存' }]
+    },
+    handlers: {
+      onProposeActions: async (entry) => {
+        entries.push(entry)
+        if (entries.length === 1) await new Promise((resolve) => { releaseFirst = resolve })
+        return { status: 'executed', executed: true, executedActions: entry.actions }
+      },
+    },
+  })
+  live.setMicActive(true)
+  protocol.pushPcm(sine(320))
+  fake.emit('点击保存按钮', false)
+  await waitFor(() => entries.length === 1)
+  const firstAbort = entries[0].abortController.signal
+  fake.emit('你为什么累', false)
+  fake.emit('你为什么累，你哪里累', true)
+  await tick(120)
+  assert.equal(entries[0].abortController.signal.aborted, false, 'trailing speech must not cancel the in-flight click')
+  assert.equal(entries.length, 1)
+  assert.equal(plans.length, 1)
+  releaseFirst()
+  await waitFor(() => plans.length === 2)
+  assert.equal(plans[1].goal, '你为什么累，你哪里累')
+  await waitFor(() => entries.length === 2)
+})
+
 test('Local Live grows an early label without replaying the action and still runs the next clause', async (t) => {
   const plans = []
   const entries = []

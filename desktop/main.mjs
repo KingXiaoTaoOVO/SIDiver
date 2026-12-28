@@ -2061,7 +2061,9 @@ const turns = new SpeechTurns({
     )
       return
     startStream(turn)
-    return new VoiceFlow({
+    let started = false
+    let flow
+    flow = new VoiceFlow({
       config: settings,
       focus: () => (control ? focusToken() : 'canvas'),
       canLocate: (unit) => {
@@ -2114,12 +2116,27 @@ const turns = new SpeechTurns({
       },
       start(text) {
         if (turn !== turns.current || !mic || turn.committed) return turn.flow.cancel()
+        started = true
         turn.draft.cancel()
         session.submit(text, { voice: true, voiceActivity: turn.draft.activity, flow: turn.flow })
       },
-      stop: () => session.stop('指令已更改，请核对已执行的步骤'),
+      stop(reason) {
+        // A rejected/revised utterance before the first clause was ever
+        // submitted must not stop the session or tell the user to inspect
+        // executed steps when nothing ran.
+        if (!started) return
+        if (session.task && session.task.flow && session.task.flow !== flow) return
+        const input = session.task?.history?.some(
+          (a) => !['mark', 'arrow', 'draw', 'clear', 'wait', 'movePanel', 'done'].includes(a?.name),
+        )
+        session.stop(
+          input ? '指令已更改，请核对已执行的步骤' : '指令已更改，已停止本次操作',
+          reason === 'bargeIn' ? 'voice-barge-in' : 'voice-change',
+        )
+      },
       stage: (value) => send('voiceStage', value),
     })
+    return flow
   },
   incomplete: (turn) => {
     if (turn.assess) send('transcript', { text: '请再说一遍，或输入完整指令', final: true, hint: true })

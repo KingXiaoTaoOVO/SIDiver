@@ -165,6 +165,23 @@ function isSequenceExtension(base, next) {
 const CLAUSE_TAIL_START_RE = /^(?:然后|接着|随后|之后|并且|再(?![见])(?:去|把|帮我|点击|打开|输入|确认|保存|关闭)?|and then\b|then\b|after that\b|finally\b)/i
 const CLAUSE_TAIL_FIND_RE = /然后|接着|随后|之后|并且|再(?![见])|and then\b|then\b|after that\b|finally\b/i
 
+// Only explicit correction/cancellation speech may interrupt an input that is
+// already in flight. Ordinary ASR partial churn or trailing talk must never
+// abort a mouse click/type that the user already asked for.
+function explicitVoiceChange(text) {
+  const value = cleanTranscript(text).trim()
+  if (!value) return false
+  if (isStopUtterance(value) || ['pause', 'stop'].includes(localControl(value))) return true
+  return /(?:不对|错了|取消|算了|不要|别点|别动|停止|停下|停手|停一下|改口|改成|改为|换成|换一个|重新说|撤销|回退)/.test(value) ||
+    /\b(?:stop|cancel|wrong|actually|instead|never mind|scratch that|undo)\b/i.test(value)
+}
+
+function isShortVoiceContinuation(text) {
+  return /^(?:确认|确定|提交|保存|发送|关闭|打开|是的|对|好的|好|继续|下一步|完成|ok|yes|confirm|submit|save|send|close|open|continue|done)[。.!！]*$/i.test(
+    cleanTranscript(text).trim(),
+  )
+}
+
 export class LocalLiveSocket {
   constructor(_url, _options = {}) {
     this.readyState = 0
@@ -322,6 +339,7 @@ export class LocalLiveProtocol {
     this.earlyTimer = null
     this.earlyCommit = null
     this.earlyFollowUp = null
+    this.queuedUtterance = null
   }
 
   get partialIdleMs() {
@@ -462,6 +480,7 @@ export class LocalLiveProtocol {
     this.history = []
     this.steps = 0
     this.staleRetries = 0
+    this.queuedUtterance = null
     this.#notifyActivity()
   }
 
@@ -524,15 +543,10 @@ export class LocalLiveProtocol {
           this.live.stopAudio('barge_in')
         } catch {}
       }
-      // Continuous user voice during a silent planning/executing phase: cancel
-      // stale planning early without disturbing ASR (no first-syllable loss).
-      if (this.micPrefs.bargeIn && !this.live.speaking && (this.planning || this.currentCall) && activity.bargeStarted) {
-        const now = Date.now()
-        if (now - this.lastPartialBargeAt > 900) {
-          this.lastPartialBargeAt = now
-          this.#bargeInLive('barge_in')
-        }
-      }
+      // The assistant's own playback may still be barged-in acoustically below.
+      // Do not cancel an in-flight local plan/input just because the user is
+      // still speaking or there is background speech around the microphone;
+      // transcript logic decides whether it is a real correction.
       // Silence endpoint: flush remaining ASR tokens without ending the stream.
       if (activity.ended) {
         this.#onVadUtteranceEnd()
@@ -747,16 +761,19 @@ export class LocalLiveProtocol {
           this.#acceptEarlyPartial(fuzzy, clean)
           return
         }
-        // A genuinely different phrase or correction: cancel the early turn
-        // and let the normal barge-in / replacement path handle it.
+        // While an early-committed click/type is in flight, ASR trailing noise
+        // must not abort it. Only an explicit correction/cancel can break in.
+        if (this.earlyCommit && (this.currentCall || this.planning || this.busy) && !explicitVoiceChange(clean)) return
+        // A genuinely different correction: cancel the early turn and let the
+        // normal barge-in / replacement path handle it.
         this.#clearEarlyState()
         this.currentPartial = ''
         this.utteranceParts = []
       }
       if (clean === this.lastPartial && now - this.lastPartialAt < 100) return
-      // A fresh non-echo partial while a previous turn is still planning means
-      // the user is talking over it — abort the stale turn promptly.
-      if ((this.planning || this.currentCall) && clean.length >= 2 && now - this.lastPartialBargeAt > 700) {
+      // Only explicit correction/cancellation speech may interrupt a plan that
+      // is still running; unrecognized live partials are ignored above.
+      if ((this.planning || this.currentCall) && clean.length >= 2 && now - this.lastPartialBargeAt > 700 && explicitVoiceChange(clean)) {
         this.lastPartialBargeAt = now
         this.#bargeInLive('barge_in')
         this.utteranceParts = []
@@ -812,6 +829,14 @@ export class LocalLiveProtocol {
         this.#acceptEarlyFinal(late)
         return
       }
+      // Do not cancel a click/type already in flight because the recognizer
+      // finalized unrelated trailing words. Run that command after the current
+      // action finishes instead of dropping or aborting it.
+      if (this.earlyCommit && (this.currentCall || this.planning || this.busy) && !explicitVoiceChange(clean)) {
+        this.queuedUtterance = clean
+        this.#pushTranscript(clean, true)
+        return
+      }
       this.#clearEarlyState()
     }
 
@@ -823,9 +848,16 @@ export class LocalLiveProtocol {
     clearTimeout(this.partialIdleTimer)
     this.partialIdleTimer = null
 
-    // Replacement command arriving while previous command is still planning or
-    // executing: barge in immediately and start planning on fresh frame.
+    // Replacement command arriving while previous command is still executing:
+    // let the in-flight input finish and queue the new command unless the user
+    // explicitly corrected or cancelled it. Planning-only turns can be replaced
+    // immediately because no input has been dispatched yet.
     if ((this.planning || this.currentCall) && !goalsMatch(clean, this.goal)) {
+      if (this.currentCall && !explicitVoiceChange(clean)) {
+        this.queuedUtterance = clean
+        this.#pushTranscript(clean, true)
+        return
+      }
       this.utteranceParts = []
       this.#handleUtterance(clean)
       return
@@ -1420,9 +1452,20 @@ export class LocalLiveProtocol {
         : planned.slice(0, returned.length)
       for (const action of executed) this.history.push({ ...action })
       if (call.includesDone) {
+        const queued = this.queuedUtterance
+        this.queuedUtterance = null
         if (this.earlyCommit) {
           const early = this.earlyCommit
           const history = executed.map((action) => ({ ...action }))
+          if (queued) {
+            const text = isShortVoiceContinuation(queued)
+              ? joinUtteranceParts([early.latest || early.goal, '然后', queued])
+              : queued
+            this.earlyCommit = null
+            this.earlyFollowUp = null
+            this.#handleUtterance(text, { history, steps: history.length })
+            return
+          }
           // The user finished a second clause while the first action was still
           // executing. Continue immediately with the full goal and the
           // already-executed action history instead of waiting for another
@@ -1440,6 +1483,15 @@ export class LocalLiveProtocol {
             history,
             at: Date.now(),
           }
+        } else if (queued) {
+          const history = executed.map((action) => ({ ...action }))
+          const text = isShortVoiceContinuation(queued)
+            ? joinUtteranceParts([this.goal, '然后', queued])
+            : queued
+          this.earlyCommit = null
+          this.earlyFollowUp = null
+          this.#handleUtterance(text, { history, steps: history.length })
+          return
         }
         await this.#respond(epoch, doneSpeech(call.doneText))
         return
@@ -1534,6 +1586,13 @@ export class LocalLiveProtocol {
     if (this.closed || signal.aborted || epoch !== this.taskEpoch) return
     if (this.ttsController === ttsController) this.ttsController = null
     this.#deliver({ serverContent: { turnComplete: true } })
+    const queued = this.queuedUtterance
+    this.queuedUtterance = null
+    if (queued && !this.closed) {
+      this.earlyCommit = null
+      this.earlyFollowUp = null
+      this.#handleUtterance(queued)
+    }
   }
 
   send(payload) {
