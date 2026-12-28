@@ -1847,3 +1847,18 @@ test('desktop/main.mjs and tools/stage-app.mjs register OpenAI Realtime and enfo
   assert.match(mainSrc, /if \(hasInput && task\.config\.mode === 'local' && live\.provider !== 'local-live'\)/)
   assert.match(mainSrc, /if \(session\.config\.mode === 'local' && !session\.config\.guide && live\?\.protocol\?\.id !== 'local'\)/)
 })
+
+test('streams input audio transcription deltas into the user transcript before completion', async (t) => {
+  const transcripts = []
+  const { conn } = await connectedRealtime(t, {
+    onTranscript: (entry) => transcripts.push(entry),
+  })
+  conn.sendJson({ type: 'conversation.item.input_audio_transcription.delta', item_id: 'item_partial', delta: '点击' })
+  conn.sendJson({ type: 'conversation.item.input_audio_transcription.delta', item_id: 'item_partial', delta: '保存' })
+  await waitUntil(() => transcripts.length >= 2)
+  assert.equal(transcripts.at(-1).role, 'user')
+  assert.equal(transcripts.at(-1).text, '点击保存')
+  conn.sendJson({ type: 'conversation.item.input_audio_transcription.completed', item_id: 'item_partial', transcript: '点击保存按钮' })
+  await waitUntil(() => transcripts.at(-1)?.text === '点击保存按钮')
+  assert.equal(transcripts.at(-1).role, 'user')
+})

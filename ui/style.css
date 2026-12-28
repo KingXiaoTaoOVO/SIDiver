@@ -3365,3 +3365,119 @@ html.dawn-ready #voiceIsland[data-state='working'] .islandOrb::after {
     animation: none !important;
   }
 }
+
+/* ── 1.9.19 live voice: always-visible captions + execution HUD ─────────── */
+#voiceIsland .islandReply,
+#voiceIsland .islandHint {
+  display: block;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.3;
+  animation: islandCaptionIn 0.2s ease both;
+}
+#voiceIsland .islandReply {
+  color: rgba(20, 20, 19, 0.58);
+  font-size: 10.5px;
+  font-weight: 440;
+}
+#voiceIsland .islandHint {
+  color: rgba(20, 20, 19, 0.5);
+  font-size: 10px;
+  font-weight: 430;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+#voiceIsland .islandReply[hidden],
+#voiceIsland .islandHint[hidden] {
+  display: none !important;
+}
+.islandDoneMark {
+  display: none;
+  position: absolute;
+  z-index: 3;
+  inset: 50% auto auto 50%;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  place-items: center;
+  border-radius: 50%;
+  background: #111110;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 2px 8px rgba(17, 17, 16, 0.26);
+}
+#voiceIsland[data-state='done'] .islandDoneMark {
+  display: grid;
+  animation: islandDonePop 0.42s cubic-bezier(0.22, 1.38, 0.36, 1) both;
+}
+#voiceIsland[data-state='done'] .islandCloud {
+  animation-duration: 6.5s;
+}
+#voiceIsland[data-state='done'] .islandOrb > i {
+  opacity: 0.35;
+}
+#voiceIsland[data-state='done'] .islandWave b {
+  animation: none;
+  height: 3px;
+  opacity: 0.35;
+}
+#voiceIsland[data-state='done'] .islandPill {
+  border-color: rgba(17, 17, 16, 0.3);
+  background: rgba(255, 255, 255, 0.92);
+}
+@keyframes islandDonePop {
+  0% { opacity: 0; transform: scale(0.4); }
+  70% { transform: scale(1.12); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+/* Live voice stays usable on the welcome/standby surface (not desktop-only). */
+html[data-theme='glass'] body.starting #dock > #voiceIsland:not([hidden]) {
+  display: flex !important;
+  position: fixed !important;
+  top: 14px !important;
+  left: 50% !important;
+  right: auto !important;
+  bottom: auto !important;
+  z-index: 96 !important;
+  width: auto !important;
+  max-width: calc(100vw - 24px) !important;
+  margin: 0 !important;
+  transform: translateX(-50%) !important;
+  pointer-events: auto !important;
+}
+html[data-theme='glass'] body.starting #dock > #voiceIsland:not([hidden]) * {
+  pointer-events: auto;
+}
+html[data-theme='glass'] body:not(.desktop) #voiceIsland:not([hidden]) {
+  z-index: 96;
+}
+
+/* In voice-live desktop mode, keep the execution/report card above the island
+   (status animation, activity timeline, pause/review controls, live-paused). */
+html[data-theme='glass'] body.desktop:not(.trial-floating).voice-live #dock > #feedback:not([hidden]) {
+  display: block !important;
+  left: 50%;
+  width: min(100%, 620px);
+  transform: translateX(-50%);
+  bottom: calc(100% + 10px);
+  max-height: min(300px, 40vh);
+  overflow: auto;
+}
+html[data-theme='glass'] body.desktop:not(.trial-floating).voice-live #dock > #feedback #status {
+  max-height: 84px;
+  overflow: auto;
+}
+html[data-theme='glass'] body.desktop:not(.trial-floating).voice-live #dock > #feedback #activity[open] {
+  margin-top: 8px;
+}
+html[data-theme='glass'] body.desktop:not(.trial-floating).voice-live #dock > #feedback #workflow {
+  max-height: min(160px, 26vh);
+  overflow: auto;
+}

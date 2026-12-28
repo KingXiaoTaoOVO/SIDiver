@@ -954,9 +954,31 @@ export class OpenAiRealtimeSession {
       return
     }
 
+    if (type === 'conversation.item.input_audio_transcription.delta') {
+      const delta = typeof event.delta === 'string' ? event.delta : ''
+      if (!delta) return
+      const key = 'input:' + (event.item_id || this.#pendingInput?.id || this.turnId)
+      const combined = (this.transcriptBuffers.get(key) || '') + delta
+      this.transcriptBuffers.set(key, combined)
+      if (combined.trim()) {
+        this.handlers.onTranscript?.({
+          role: 'user',
+          text: combined.trim(),
+          sessionId,
+          turnId: this.turnId,
+        })
+      }
+      return
+    }
+
     if (type === 'conversation.item.input_audio_transcription.completed' ||
         type === 'conversation.item.input_audio_transcription.failed') {
-      const text = type.endsWith('.completed') && typeof event.transcript === 'string' ? event.transcript.trim() : ''
+      const inputKey = 'input:' + (event.item_id || this.#pendingInput?.id || this.turnId)
+      const buffered = this.transcriptBuffers.get(inputKey) || ''
+      this.transcriptBuffers.delete(inputKey)
+      const text = type.endsWith('.completed')
+        ? ((typeof event.transcript === 'string' ? event.transcript.trim() : '') || buffered.trim())
+        : ''
       if (event.item_id && event.item_id === this.#pendingInput?.id) {
         this.#pendingInput = null
         if (text) this.#followUp.transcript(text)

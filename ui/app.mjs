@@ -303,6 +303,9 @@ let acting,
   updateState = null,
   liveState = { provider: null, state: 'disconnected', ready: false, screenSharing: false, speaking: false, working: false, micActive: false, paused: null },
   liveCaptionText = '',
+  liveReplyText = '',
+  liveDoneUntil = 0,
+  liveDoneTimer = 0,
   liveRevision = null,
   liveChoicePending = false,
   liveProviderChoice = '',
@@ -508,13 +511,14 @@ function refreshVoiceIsland() {
   const island = $('voiceIsland')
   if (!island) return
   const manualOn = Boolean(micOn || pttState !== 'idle' || globalPttState !== 'idle')
+  // Live voice is a standalone mode: it must stay visible (with captions) on
+  // the launch/standby surface too, not only after desktop control is active.
   const liveOn = Boolean(
     native &&
       liveState.ready &&
-      (liveState.micActive || liveState.speaking || liveState.working) &&
-      (cfg.desktop || $('launch').hidden),
+      (liveState.micActive || liveState.speaking || liveState.working),
   )
-  const islandOn = native && (manualOn || liveOn) && (cfg.desktop || $('launch').hidden)
+  const islandOn = native && (manualOn || liveOn) && (cfg.desktop || $('launch').hidden || liveOn)
   if (island.hidden === islandOn) island.hidden = !islandOn
   document.body.classList.toggle('voice-live', islandOn)
   const preparing = (micOn && !voiceReady) || pttState === 'arming' || globalPttState === 'starting'
@@ -523,6 +527,7 @@ function refreshVoiceIsland() {
   if (liveOn) {
     if (liveState.speaking === true) state = 'speaking'
     else if (liveState.working === true) state = 'working'
+    else if (liveDoneUntil > Date.now()) state = 'done'
     else state = 'listening'
   } else if (preparing) {
     state = 'preparing'
@@ -536,11 +541,13 @@ function refreshVoiceIsland() {
       ? pick('Speaking…', '正在播报…', 'Hablando…')
       : state === 'working'
         ? pick('Working…', '正在执行…', 'Trabajando…')
-        : state === 'preparing'
-          ? pick('Preparing voice…', '正在准备语音…', 'Preparando voz…')
-          : state === 'processing'
-            ? pick('Processing voice…', '正在处理语音…', 'Procesando voz…')
-            : pick('Listening…', '正在聆听…', 'Escuchando…')
+        : state === 'done'
+          ? pick('Done', '已完成', 'Listo')
+          : state === 'preparing'
+            ? pick('Preparing voice…', '正在准备语音…', 'Preparando voz…')
+            : state === 'processing'
+              ? pick('Processing voice…', '正在处理语音…', 'Procesando voz…')
+              : pick('Listening…', '正在聆听…', 'Escuchando…')
   island.setAttribute('aria-label', label.replace(/[…\s.]+$/u, ''))
   const islandTitle = $('voiceIslandTitle')
   if (islandTitle) islandTitle.textContent = label
@@ -552,6 +559,34 @@ function refreshVoiceIsland() {
     caption.textContent = showCaption ? '“' + text + '”' : ''
     caption.title = showCaption ? text : ''
     island.dataset.hasCaption = String(showCaption)
+  }
+  const reply = $('voiceIslandReply')
+  if (reply) {
+    const text = String(liveReplyText || '').replace(/\s+/g, ' ').trim()
+    const showReply = Boolean(text && liveOn && !liveState.speaking)
+    reply.hidden = !showReply
+    reply.textContent = showReply ? text.slice(0, 180) : ''
+    reply.title = showReply ? text : ''
+  }
+  const hint = $('voiceIslandHint')
+  if (hint) {
+    let hintText = ''
+    if (liveOn && !liveState.screenSharing) {
+      hintText = cfg.desktop
+        ? pick(
+            'Screen sharing is off · enable it in Live settings to let SIDiver act.',
+            '画面共享未开启 · 在实时语音设置中勾选“共享当前画面”后才能执行操作',
+            'Pantalla no compartida · activa compartir pantalla en Vivo para que SIDiver actúe.',
+          )
+        : pick(
+            'Desktop control is off · click “Allow screen capture and start desktop control”, then enable screen sharing to act.',
+            '尚未进入桌面控制 · 请先点击“允许截图并开启桌面控制”，再开启画面共享即可执行',
+            'Control de escritorio desactivado · pulsa “Permitir captura y activar control” y comparte pantalla para actuar.',
+          )
+    }
+    hint.hidden = !hintText
+    hint.textContent = hintText
+    hint.title = hintText
   }
 }
 
@@ -802,7 +837,19 @@ function render(state) {
   clearTimeout(hideTimer)
   clearInterval(countdownTimer)
   countdownTimer = null
+  const prevPhase = phase
   phase = state.phase
+  const liveActive = Boolean(
+    native && liveState.ready && (liveState.micActive || liveState.working || liveState.speaking),
+  )
+  if (native && liveState.ready && phase === 'done' && ['running', 'thinking', 'review', 'paused'].includes(prevPhase)) {
+    liveDoneUntil = Date.now() + 1700
+    clearTimeout(liveDoneTimer)
+    liveDoneTimer = setTimeout(() => {
+      liveDoneUntil = 0
+      refreshVoiceIsland()
+    }, 1750)
+  }
   walkthroughState = state.walkthrough?.active ? state.walkthrough : null
   currentKind = state.kind || ''
   // The first fresh desktop frame must mask the same panel bounds as the
@@ -812,12 +859,14 @@ function render(state) {
     phase === 'thinking' &&
     cfg.desktop &&
     cfg.incremental &&
-    !settingsOpen
+    !settingsOpen &&
+    !liveActive
   ) {
     if (!compactVoice) $('dock').style.minHeight = $('dock').offsetHeight + 'px'
     compactVoice = true
   } else if (compactVoice) clearVoiceHints()
   showReport(state.report)
+  if (liveActive && state.report && !$('activity').hidden) $('activity').open = true
   const prefs = state.preferences
   $('activePreferences').hidden = !prefs
   $('activePreferences').textContent = prefs ? [prefs.app, ...prefs.notes].join(' · ') : ''
@@ -2301,6 +2350,7 @@ async function listen() {
   try {
     const inStudio = studio.active
     voiceReady = false
+    if (!liveState.ready) liveCaptionText = ''
     const rate = await call('mic', inStudio ? 'studio' : true)
     if (settingsOpen || studio.active !== inStudio) return call('mic', false)
     if (
@@ -2537,6 +2587,12 @@ function event(op, data) {
       if (data.final) clearVoiceHints()
       if (micOn || data.ptt) {
         retryHint = data.final && data.hint && data.text ? t(data.text) : ''
+        if (data.text) {
+          // Show the recognized words in the same voice island used by Live,
+          // including partial results while the user is still speaking.
+          liveCaptionText = String(data.text).replace(/\s+/g, ' ').trim().slice(0, 180)
+          refreshVoiceIsland()
+        }
         if (data.final) refresh()
         else field.placeholder = data.text
       }
@@ -2669,6 +2725,9 @@ function event(op, data) {
         : { provider: null, state: 'disconnected', ready: false, screenSharing: false, speaking: false, working: false, micActive: false, paused: null }
       if (!liveState.ready) {
         liveCaptionText = ''
+        liveReplyText = ''
+        liveDoneUntil = 0
+        clearTimeout(liveDoneTimer)
         blockedAudioTurn = ''
         liveAudio.stop()
         endMic('live')
@@ -2722,8 +2781,11 @@ function event(op, data) {
         appendLiveTranscriptLog(data.role === 'user' ? 'user' : 'model', data.text)
         if (data.role === 'user') {
           liveCaptionText = String(data.text).replace(/\s+/g, ' ').trim().slice(0, 180)
-          refreshVoiceIsland()
+          liveReplyText = ''
+        } else {
+          liveReplyText = String(data.text).replace(/\s+/g, ' ').trim().slice(0, 180)
         }
+        refreshVoiceIsland()
         if (phase !== 'review' && !isLivePaused()) {
           const engineName = liveName(data.provider || liveState.provider)
           const prefix = data.role === 'user' ? pick('Live you · ', '实时语音 · ', 'Live tú · ') : `${engineName} · `
@@ -4359,6 +4421,13 @@ if (native) {
   if (caps.macOnboarding && !caps.settings.desktop) await launch.startMac(true)
   else launch.show(!caps.settings.desktop, caps.standby ? 'compact' : 'welcome')
   if (caps.settings.mode !== 'local' || caps.settings.desktop) configure(caps.settings)
+  // Warm the local streaming ASR model while the app is idle so pressing
+  // Connect in Live Voice is near-instant instead of waiting several seconds.
+  if (caps.localLive?.speechReady && !caps.qwenLive?.configured && !caps.geminiLive?.configured && !caps.openaiRealtime?.configured) {
+    setTimeout(() => {
+      if (!liveState.ready) warmLocalLiveModel()
+    }, 1200)
+  }
   $('openaiModel').prepend(
     ...OPENAI_MODELS.map((id) => new Option(id === DEFAULT_OPENAI_MODEL ? id + ' · ' + t('推荐') : id, id)),
   )
@@ -5269,8 +5338,15 @@ if (native) {
         liveAudio.stop()
         stopLiveMicTest()
         endMic('live')
+        liveCaptionText = ''
+        liveReplyText = ''
+        liveDoneUntil = 0
         await call('liveStop')
       } else {
+        liveCaptionText = ''
+        liveReplyText = ''
+        liveDoneUntil = 0
+        refreshVoiceIsland()
         const provider = selectedLiveProvider()
         const res = await call('liveStart', {
           provider,
@@ -5289,6 +5365,13 @@ if (native) {
             await call('liveStop').catch(() => {})
             report('麦克风打开失败，请检查设备连接后重试')
           }
+        }
+        if (res && typeof res === 'object') {
+          // Merge the authoritative start state even if an earlier liveState
+          // event was coalesced or arrived before the renderer was listening.
+          liveState = { ...liveState, ...res, paused: sanitizeLivePaused(res.paused) }
+          refreshLive()
+          refreshVoiceIsland()
         }
       }
     } catch (e) {
@@ -6103,6 +6186,8 @@ if ($('voiceIslandStop')) {
       stopLiveMicTest()
       endMic('live')
       liveCaptionText = ''
+      liveReplyText = ''
+      liveDoneUntil = 0
       refreshLive()
       try {
         await call('liveStop')

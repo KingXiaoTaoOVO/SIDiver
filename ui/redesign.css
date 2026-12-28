@@ -5063,8 +5063,6 @@ html[data-theme='glass'] body.desktop:not(.trial-floating).voice-live #dock {
   align-items: center;
 }
 html[data-theme='glass'] body.desktop:not(.trial-floating).voice-live #dock > #panel,
-html[data-theme='glass'] body.desktop:not(.trial-floating).voice-live #dock > #feedback,
-html[data-theme='glass'] body.desktop:not(.trial-floating).voice-live #dock > #settings,
 html[data-theme='glass'] body.desktop:not(.trial-floating).voice-live #dock > #workflowsPanel,
 html[data-theme='glass'] body.desktop:not(.trial-floating).voice-live #dock > #ideas {
   display: none !important;
