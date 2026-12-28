@@ -4668,3 +4668,76 @@ html[data-theme='glass'] body.standby #launchOptions,
 html[data-theme='glass'] body.standby #maximize {
   display: none !important;
 }
+
+/* Desktop-control floating panel: the 510px control window must contain only
+   the floating composer/panel. Theme header, practice and footer rules have
+   higher specificity than legacy `.desktop .studio { display:none }`, so hide
+   them explicitly here and let the window size to the real dock height. */
+html[data-theme='glass'] body.desktop:not(.trial-floating) #reactHeader,
+html[data-theme='glass'] body.desktop:not(.trial-floating) #reactFooter,
+html[data-theme='glass'] body.desktop:not(.trial-floating) #launch,
+html[data-theme='glass'] body.desktop:not(.trial-floating) main > .studio,
+html[data-theme='glass'] body.desktop:not(.trial-floating) main > section.practice,
+html[data-theme='glass'] body.desktop:not(.trial-floating) main > section.studio,
+html[data-theme='glass'] body.desktop:not(.trial-floating) #lgBackdrop,
+html[data-theme='glass'] body.desktop:not(.trial-floating) #dock > #ideas {
+  display: none !important;
+}
+html[data-theme='glass'] body.desktop:not(.trial-floating) main {
+  display: block !important;
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  overflow: visible !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+}
+html[data-theme='glass'] body.desktop:not(.trial-floating) #dock {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 8px 10px 10px !important;
+  box-sizing: border-box !important;
+}
+html[data-theme='glass'] body.desktop:not(.trial-floating) #dock::before {
+  display: none !important;
+}
+html[data-theme='glass'] body.desktop:not(.trial-floating) #dock > #panel {
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 !important;
+}
+html[data-theme='glass'] body.desktop:not(.trial-floating) #settings,
+html[data-theme='glass'] body.desktop:not(.trial-floating) #workflowsPanel {
+  position: static !important;
+  inset: auto !important;
+  top: auto !important;
+  left: auto !important;
+  z-index: auto !important;
+  width: 100% !important;
+  height: auto !important;
+  max-height: 540px !important;
+  margin: 0 !important;
+  order: 3;
+  transform: none !important;
+  animation: none !important;
+}
+html[data-theme='glass'] body.desktop:not(.trial-floating) #settings .atlTab {
+  min-height: 40px;
+  padding: 6px 8px !important;
+  gap: 7px;
+}
+html[data-theme='glass'] body.desktop:not(.trial-floating) #settings .atlTabCopy small {
+  display: none;
+}
+html[data-theme='glass'] body.desktop:not(.trial-floating) #settings .atlSettingsBody {
+  padding: 14px 16px 18px !important;
+}
+html[data-theme='glass'] body.desktop:not(.trial-floating) #settings .atlSettingsFoot {
+  padding: 10px 14px !important;
+}
