@@ -37,3 +37,9 @@ SIDiver is distributed under the Apache License 2.0 (see `LICENSE`).
 - **NSIS** (build tool only) — zlib/libpng License — https://nsis.sourceforge.io
 
 Full dependency license texts are included in the installed `resources/app` directory and in upstream `docs/licenses/` and `tools/licenses/`.
+
+## Interaction design reference
+
+- **DawnUI** — Copyright 2026 清晨方白晓 (Fang Baixiao in the morning). Licensed under the PolyForm Noncommercial License 1.0.0.
+  Source: https://github.com/csuyincs-creator/dawnui
+  `ui/dawn.css` and `ui/dawn.mjs` are an original, dependency-free implementation of interaction patterns selected from DawnUI (tapered elastic tab ink, elastic switches, magnetic tilt cards, prompt composer with slash commands and recall, monochrome voice-pulse orb, honest-thinking activity timeline, workflow command search, toast stack, and command palette). No DawnUI source file, runtime, or bundle is included. The license text and Required Notice are retained in `licenses/DawnUI-LICENSE.md`.

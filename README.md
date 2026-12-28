@@ -2,6 +2,16 @@
 
 SIDiver 是面向 Windows 的本地优先桌面 AI 副驾驶。它以 **Valen-Team/open-skydive**（Apache-2.0，v0.6.5）为稳定底座，吸收 **MiniSkydive** 的跨会话电脑记忆思路与 **Freefall** 的隐私最小化原则，融合 **ybouane/liquidglass** 的液态玻璃渲染、**saadkamal/opensky** 的多语言快捷指令，以及 **ThinkFlowLab/openSkydive**、**UllrAI/OpenSkydive** 的单色克制设计语言，并把界面、安装包和运行身份统一为 SIDiver。
 
+## 1.9.14 DawnUI 全站交互层：弹性导航、灵动语音与命令面板
+
+- **DawnUI 精选交互全覆盖**：从公开项目 DawnUI 的 387 个组件中挑选与桌面 AI 副驾驶最匹配的交互语言，以零依赖、原创实现的方式叠加到 SIDiver 全部页面（欢迎页、练习画布、设置四个 tab、工作流、语音岛、反馈时间线、下拉框与底部 Dock），不引入框架或运行时，不改写既有原生下拉框与业务流程。
+- **设置页**：左侧 tab 使用 gooey-tab-bar 风格的纵向弹性“墨迹”滑块，切换时先蓄力拉伸再回弹落位；右侧面板采用统一的分段模糊入场（已移除重复动画，避免二次闪淡）；所有开关升级为可按压拉长的 elastic-switch，尺寸和点击手感与既有 38×22 规格一致。
+- **输入与命令**：输入 `/` 呼出 DawnUI prompt-composer 风格的快捷指令面板（支持方向键、Enter/Tab/Esc、前缀过滤），把结果填入输入框供确认后再发送；空输入按 ↑ 召回最近 8 条历史输入；`Ctrl/Cmd+K` 打开全站命令面板（DawnUI command-search 风格），可搜索并执行设置、工作流、语言切换、语音、返回首页、练习画布与更新等当前可用操作。
+- **下拉框与控件**：所有原生下拉框保留 Chromium base-select 的精致黑白面板，并为模型、操作范围、速度、语音、触发方式、审批档位等全部固定选项加上双语右侧提示（中文 / English / Español 随界面语言切换）；卡片加入磁吸倾斜与柔光高光，底部 Dock 图标悬停轻抬，按钮按压缩放。
+- **语音与反馈**：语音岛 orb 改为纯黑白灰渐变并加入 DawnUI voice-pulse 扩散环，聆听 / 准备 / 处理三种状态有不同呼吸节奏；反馈卡片的状态文字轻触切换，步骤时间线与进度条统一为单色克制风格；工作流列表增加实时搜索（`/` 聚焦）与无匹配空态，复制 JSON 后弹出 toast 确认。
+- **合规**：DawnUI 采用 PolyForm Noncommercial License 1.0.0（Required Notice: Copyright 2026 清晨方白晓 / Fang Baixiao in the morning）；`licenses/DawnUI-LICENSE.md`、`THIRD_PARTY_NOTICES.md` 与 `ui/dawn.*` 文件头均已保留声明，未打包 DawnUI 源码。
+- **验证**：无头 Chromium 与真实桌面窗口路径检查，全量回归后发布 GitHub Release 与自动更新清单。
+
 ## 1.9.13 紧凑面板下拉菜单完整展开与停止按钮裁切修复
 
 - **审批档位下拉菜单不再裁切/重叠**：悬浮面板改在页面顶层渲染完整黑白圆角菜单（每次询问 / 智能 / Turbo），打开时临时将透明窗口增高到刚好容纳菜单，关闭或选择后立即收回原高度；菜单不再依赖受限的小窗口原生弹层，不再出现顶部文字被裁、滚动条和覆盖输入行。

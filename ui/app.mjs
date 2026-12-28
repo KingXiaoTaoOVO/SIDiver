@@ -1,4 +1,5 @@
 import './react-shell.js'
+import './dawn.mjs'
 import { installStudio } from './studio.mjs'
 import { codexEffortFor, DEFAULT_OPENAI_MODEL, OPENAI_MODELS } from '../src/openai-models.mjs'
 import { inspectApiKey, isLoopbackUrl, providerHost, requiresProviderConfirmation } from '../src/key-detect.mjs'

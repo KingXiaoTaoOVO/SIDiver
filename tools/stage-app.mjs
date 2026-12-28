@@ -163,6 +163,8 @@ const sources = {
     'atelier.css',
     'studio-v2.css',
     'redesign.css',
+    'dawn.css',
+    'dawn.mjs',
     'fonts/geist-latin-wght-normal.woff2',
     'fonts/geist-mono-latin-wght-normal.woff2',
     'fonts/LICENSE-Geist.txt',
@@ -323,6 +325,8 @@ export function stageApp(target, app, options = {}) {
     }
   }
   add(join(root, 'LICENSE'), 'LICENSE')
+  add(join(root, 'THIRD_PARTY_NOTICES.md'), 'THIRD_PARTY_NOTICES.md')
+  add(join(root, 'licenses/DawnUI-LICENSE.md'), 'licenses/DawnUI-LICENSE.md')
   add(join(root, 'docs/licenses/onnxruntime.txt'), 'LICENSE-onnxruntime.txt')
   add(join(root, 'tools/licenses/Apache-2.0.txt'), 'LICENSE-sherpa-onnx.txt')
 
