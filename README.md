@@ -2,6 +2,13 @@
 
 SIDiver 是面向 Windows 的本地优先桌面 AI 副驾驶。它以 **Valen-Team/open-skydive**（Apache-2.0，v0.6.5）为稳定底座，吸收 **MiniSkydive** 的跨会话电脑记忆思路与 **Freefall** 的隐私最小化原则，融合 **ybouane/liquidglass** 的液态玻璃渲染、**saadkamal/opensky** 的多语言快捷指令，以及 **ThinkFlowLab/openSkydive**、**UllrAI/OpenSkydive** 的单色克制设计语言，并把界面、安装包和运行身份统一为 SIDiver。
 
+## 1.9.9 透明悬浮窗与灵动岛语音 HUD
+
+- **桌面悬浮窗透明外框修复**：主窗口 `BrowserWindow` 显式使用全透明背景 `#00000000` 并在圆角窗口策略后再次设置背景色，移除 Windows 合成阶段残留的半透明/白雾矩形外框，仅保留悬浮面板自身圆角与柔和阴影。
+- **灵动岛语音 HUD**：语音识别时切换为黑白极简 Dynamic Island 胶囊（银白有机球体 + 黑色透明背景鼠标箭头图标 + 无省略号状态文字 + 四段声波 + 白色圆形停止按钮），支持准备/聆听/处理状态切换、入场回弹与减弱动态效果降级，并隐藏原桌面控制面板内容。
+- **语音链路修复**：打包版 AudioWorklet 改为内联源码 Blob 模块，规避 Electron `file://` 与 CSP 下无法加载麦克风 Worklet 的问题；CSP 允许 `blob:` 脚本/Worker；桌面悬浮面板与全局按住说话的可用性判断不再被隐藏的 `#launch` 状态误拦截。
+- **验证**：1900+ 单元测试通过；真实安装版 Playwright 全流程验证面板布局、语音准备→正在聆听→停止回到面板、Cursor 图标与灵动岛截图；GitHub 1.9.9 Release 提供自动更新清单。
+
 ## 1.9.8 逐应用后台隐私涂黑与真实 UI 回归修复
 
 - **Windows 后台私有窗口涂黑**：新增 `privateWindowRects` 与按需 `includeApp` 窗口枚举（`OpenProcess` + `QueryFullProcessImageNameW`），即使焦点在普通应用，只要隐私清单中的应用窗口仍在屏幕上可见，就会在 `snapshotWithMeta` 的截图像素中填充为不透明黑（`[17,17,16,255]`），并把裁剪到当前选区的矩形作为 `maskRects` 传给无障碍读取器；普通截屏、实时画面、桌面控制观察、真实桌面试用与本地 AX 全部走同一管线，枚举结果按 80ms 缓存保持同帧一致。
