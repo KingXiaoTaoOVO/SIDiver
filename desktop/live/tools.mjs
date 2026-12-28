@@ -22,6 +22,30 @@ export function isSingleLiveInteraction(actions) {
   return end === actions.length
 }
 
+const clickGestures = new Set(['click', 'doubleClick', 'rightClick'])
+
+// Local Live batch rule: run consecutive non-observing steps in one visual pass
+// (e.g. click field -> primary+a -> type -> enter), but stop before a second
+// click or before a click that follows typing/scrolling, which can move targets.
+export function isLocalLiveSequence(actions) {
+  if (!Array.isArray(actions) || !actions.length) return false
+  if (actions.some((a) => !a || typeof a.name !== 'string')) return false
+  if (actions.slice(0, -1).some((a) => a.name === 'done')) return false
+  const clicks = actions.filter((a) => clickGestures.has(a.name))
+  if (clicks.length > 1) return false
+  if (actions.filter((a) => a.name === 'drag').length > 1) return false
+  if (clicks.length === 1) {
+    const firstClick = actions.indexOf(clicks[0])
+    for (let i = 0; i < firstClick; i++) {
+      const n = actions[i].name
+      if (n === 'type' || n === 'scroll' || n === 'drag') return false
+      if (n === 'key' && actions[i].key !== 'primary+a') return false
+    }
+  }
+  if (actions.some((a) => a.messageReview) && actions.filter((a) => a.name === 'type').length > 1) return false
+  return true
+}
+
 export function liveToolDeclarations() {
   const actionProps = {
     name: {

@@ -9,10 +9,11 @@ import { DuplexPreview } from './duplex-preview.mjs'
 import { AudioCoordinator, speechEvidence, SpeechTurns } from './duplex.mjs'
 import { applyPausedChoice, formatLiveState } from '../src/live-paused.mjs'
 import { LiveSession, liveFrameSettings, liveOptions, LIVE_INPUT_SAMPLE_RATE, submitLiveProposal } from './live/index.mjs'
-import { LocalLiveProtocol, LocalLiveSocket } from './live/providers/local.mjs'
+import { LocalLiveProtocol, LocalLiveSocket, warmLocalLiveAsr, waitLocalLiveAsr, closeLocalLiveAsrPool } from './live/providers/local.mjs'
+import { normalizeMicPrefs } from './live/local-voice.mjs'
 
 const LIVE_LOCAL_FRAME_NOTE =
-  '\n\n[Live frame note: the black strip at the bottom of the newest image shows an 8-digit frame ID. Never click, type, mark, or point at that footer. Submit only one UI interaction per response (for example one click, or one click plus typing into that target). Do not include done until the new screen confirms the goal is complete.]'
+  '\n\n[Live frame note: the black strip at the bottom of the newest image shows an 8-digit frame ID. Never click, type, mark, or point at that footer. Pace consecutive steps that need no new observation into one batch when safe: click -> primary+a -> type -> enter can ship together; send a second click in a later response, and end the batch before any click that follows typing, scrolling or dragging. Do not include done until the new screen confirms the goal is complete. Speech-to-text can mishear names or homophones: pick the pronunciation-near word that fits the utterance, goal and visible screen; decide small details yourself instead of asking, and only ask when two plausible interpretations would cause an irreversible or hard-to-undo result. In done.text, reply with a short natural spoken sentence (under 25 Chinese characters or 12 English words).]'
 import {
   OpenAiRealtimeSession,
   normalizeOpenAiRealtimeModel,
@@ -264,6 +265,7 @@ let mic = false,
   liveFrameTimer = null,
   liveFrameLoopGen = 0,
   liveFrameController = null,
+  liveMicPrefs = normalizeMicPrefs({}),
   lastLiveEvidence = null,
   mossFrameTimer = null,
   mossFrameController = null,
@@ -2587,6 +2589,7 @@ function stopLive(reason = 'closed') {
   if (live) live.close(reason)
   if (session.task?.live) session.stop(undefined, reason)
   if (hadLiveMic) send('endMic')
+  send('liveMicTest', { active: false, text: '', final: false })
   send('liveState', {
     provider: null,
     state: 'disconnected',
@@ -2601,6 +2604,9 @@ function stopLive(reason = 'closed') {
 async function startLive(options = {}) {
   selection?.close()
   if (options?.consent !== true) throw Error('请先确认实时会话数据共享说明')
+  if (options?.micPrefs && typeof options.micPrefs === 'object') {
+    liveMicPrefs = normalizeMicPrefs(options.micPrefs)
+  }
   if (session.config.mode === 'qwen-live' && options.provider !== 'qwen') throw Error('当前桌面仅允许千问实时连接')
   const provider = options.provider || 'gemini'
   if (provider === 'openai') {
@@ -2703,6 +2709,20 @@ async function startLive(options = {}) {
       vision = slot ? selectModel(config, slot) : null
     } catch {}
     if (!vision || vision.textOnly) throw Error('本地实时语音需要先配置可用的视觉模型')
+    const speechWarmConfig = { dir: speech.path, pack: speech.pack, language: speech.language, hotwords: speech.hotwords }
+    send('liveState', {
+      provider: 'local',
+      state: 'connecting',
+      ready: false,
+      screenSharing: false,
+      speaking: false,
+      micActive: false,
+      paused: null,
+    })
+    // First cold load of the offline zipformer model can take 10-20s. Wait
+    // for warm-up before reporting the session ready, so the first spoken
+    // command is not silently queued behind model loading.
+    await waitLocalLiveAsr(speechWarmConfig, 25000).catch(() => false)
     const { frameIntervalMs, tagOptions } = liveFrameSettings(options)
     const plan = (task, signal) => {
       const planner = nativePlanner(slot, vision)
@@ -2743,6 +2763,10 @@ async function startLive(options = {}) {
           hotwords: speech.hotwords,
         },
         plan,
+        micPrefs: liveMicPrefs,
+        onStopCommand: () => {
+          if (session.task) session.stop(undefined, 'voice-stop')
+        },
       }),
       model: 'offline-asr + ' + vision.model,
       frameIntervalMs,
@@ -2793,7 +2817,11 @@ async function startLive(options = {}) {
       onText(entry) {
         if (sharedLive === live) send('liveTranscript', { provider, role: 'model', ...entry })
       },
-      onFreshFrame: () => captureLiveFrame(true),
+      onFreshFrame: () => captureLiveFrame(provider !== 'local'),
+      ...(provider === 'local' ? { onPrefetchFrame: () => captureLiveFrame(false) } : {}),
+      onMicTest(entry) {
+        if (sharedLive === live) send('liveMicTest', { active: true, ...entry })
+      },
       onProposeActions(entry) {
         if (sharedLive !== live || !live.isCallCurrent(entry)) {
           return { status: 'cancelled', reason: 'stale_turn', executed: false }
@@ -2900,6 +2928,9 @@ function dispose({ keepSpeech = false } = {}) {
   audio.stopAll('dispose')
   stopMic('dispose')
   if (!keepSpeech) speech.close()
+  try {
+    closeLocalLiveAsrPool()
+  } catch {}
   session.forget()
   closeCodexRuntime()
   controlNumbers.invalidate('scope_changed')
@@ -3356,6 +3387,9 @@ async function startMic(options = false) {
   if (isGlobalPtt && (liveMic || (audio.inputOwner && audio.inputOwner.id !== 'local-mic'))) {
     throw Error('实时语音通话进行中，已暂停全局按住说话以避免双重收音')
   }
+  if (liveMic && audio.inputOwner && ['shared-live', 'openai-realtime'].includes(audio.inputOwner.id)) {
+    throw Error('实时语音会话正在使用麦克风，请直接在实时语音面板说话或先断开连接')
+  }
   stopSpeaking('mic-start')
   liveRun++
   if (mic || ptt.isActive()) stopMic('mic-restart')
@@ -3664,7 +3698,6 @@ function register() {
     if (!valid(e) || !(chunk instanceof Float32Array) || chunk.length > 2400) return
     // A late test packet must never reach Live or the command recognizer.
     if (testId !== undefined) return voiceTest.push(testId, chunk)
-    if (tts.isGatingMic()) return
     const live = activeLive()
     const liveOwnerId = live === openaiRealtime ? 'openai-realtime' : 'shared-live'
     if (liveMic && live?.ready && audio.inputOwner?.id === liveOwnerId) {
@@ -3676,6 +3709,7 @@ function register() {
       }
       return
     }
+    if (tts.isGatingMic()) return
     if (!mic || audio.inputOwner?.id !== 'local-mic') return
     let onsetId
     const bargeOnset = bargeInOnset?.push(chunk)
@@ -4408,6 +4442,15 @@ function register() {
         }
         case 'liveStart':
           return await startLive(data)
+        case 'liveWarm': {
+          const speech = activeSpeechConfig('fast')
+          if (!speech.ready || !speech.path) return false
+          try {
+            return warmLocalLiveAsr({ dir: speech.path, pack: speech.pack, language: speech.language, hotwords: speech.hotwords })
+          } catch {
+            return false
+          }
+        }
         case 'liveStop':
           stopLive('user_stopped')
           return { provider: null, state: 'disconnected', ready: false, screenSharing: false, paused: null }
@@ -4420,6 +4463,21 @@ function register() {
           return st
             ? formatLiveState(st.provider || (live === openaiRealtime ? 'openai' : 'gemini'), st)
             : { provider: null, state: 'disconnected', ready: false, screenSharing: false, paused: null }
+        }
+        case 'liveMicConfig': {
+          liveMicPrefs = normalizeMicPrefs(data?.prefs && typeof data.prefs === 'object' ? data.prefs : liveMicPrefs)
+          const protocol = activeLive()?.protocol
+          try {
+            protocol?.setMicPrefs?.(liveMicPrefs)
+          } catch {}
+          return protocol?.getMicPrefs?.() || { ...liveMicPrefs }
+        }
+        case 'liveMicTest': {
+          const protocol = activeLive()?.protocol
+          if (typeof protocol?.setMicTesting !== 'function') return { active: false }
+          const active = protocol.setMicTesting(data?.active === true)
+          if (active) send('liveMicTest', { active: true, text: '', final: false })
+          return { active }
         }
         case 'liveContinue':
         case 'liveDismissPaused': {

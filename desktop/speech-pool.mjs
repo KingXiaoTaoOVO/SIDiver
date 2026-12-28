@@ -16,6 +16,7 @@ export class SpeechPool {
     this.worker = null
     this.run = null
     this.pendingDrain = null
+    this.pendingSoftDrains = new Set()
     this.generation = 0
     this.warmed = false
     this.warming = false
@@ -67,6 +68,12 @@ export class SpeechPool {
       }
       const run = this.run
       if (!run || data.generation !== run.generation) return
+      if (data.softDrained) {
+        for (const pending of [...this.pendingSoftDrains]) {
+          if (pending.generation === data.generation) pending.finish(true)
+        }
+        return
+      }
       if (data.drained) {
         this.pendingDrain?.finish(true)
         this.stop()
@@ -214,12 +221,38 @@ export class SpeechPool {
 
   // Rotate the generation on the same worker. This revokes both queued PCM
   // and transcripts already in transit, without reopening the microphone.
+  softDrain(timeoutMs = 1200) {
+    if (!this.run || !this.worker) return Promise.resolve(false)
+    const { generation } = this.run
+    const { promise, resolve } = Promise.withResolvers()
+    const pending = {
+      generation,
+      timer: null,
+      finish: (ok) => {
+        clearTimeout(pending.timer)
+        pending.timer = null
+        this.pendingSoftDrains.delete(pending)
+        resolve(ok)
+      },
+    }
+    pending.timer = setTimeout(() => pending.finish(false), Math.max(50, timeoutMs))
+    pending.timer.unref?.()
+    this.pendingSoftDrains.add(pending)
+    try {
+      this.worker.postMessage({ type: 'softDrain', generation })
+    } catch {
+      pending.finish(false)
+    }
+    return promise
+  }
+
   flush() {
     if (this.run) this.start({ path: this.path, speed: this.speed, ...this.run })
   }
 
   stop() {
     this.pendingDrain?.finish(false)
+    for (const pending of [...this.pendingSoftDrains]) pending.finish(false)
     if (!this.run) return
     const { generation } = this.run
     this.run = null
@@ -245,6 +278,7 @@ export class SpeechPool {
 
   close() {
     this.pendingDrain?.finish(false)
+    for (const pending of [...this.pendingSoftDrains]) pending.finish(false)
     clearTimeout(this.timer)
     this.run = null
     this.warmed = false

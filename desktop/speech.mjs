@@ -646,4 +646,15 @@ export class Speech {
     this.reset()
     if (finalText) this.onText(finalText, true)
   }
+
+  close() {
+    try {
+      this.impl?.close?.()
+      this.impl?.stop?.()
+    } catch {}
+    try {
+      if (this.recognizer && this.stream) this.reset()
+    } catch {}
+    this.stream = null
+  }
 }

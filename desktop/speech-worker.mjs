@@ -46,6 +46,19 @@ export function runSpeechWorker(port, { path, speed, pack, language, hotwords, a
       port.postMessage({ generation, drained: true })
       return
     }
+    // Non-terminating flush for continuous Live sessions: flush pending audio
+    // into a final and reset the stream, while keeping the run open for new PCM.
+    if (type === 'softDrain') {
+      if (generation && generation === current && generation === Atomics.load(active, 0)) {
+        try {
+          speech.drain?.()
+        } catch (error) {
+          port.postMessage({ generation, error: String(error?.message || error) })
+        }
+      }
+      port.postMessage({ generation, softDrained: true })
+      return
+    }
     if (!generation || generation !== Atomics.load(active, 0)) return
     if (type === 'start') {
       current = generation

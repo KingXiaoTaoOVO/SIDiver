@@ -1,0 +1,152 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { LiveSession } from '../desktop/live/session.mjs'
+import { LocalLiveProtocol, LocalLiveSocket } from '../desktop/live/providers/local.mjs'
+
+const SAMPLE_JPEG = 'data:image/jpeg;base64,' + Buffer.from('fake-jpeg-frame-data-1').toString('base64')
+
+const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms))
+async function waitFor(predicate, timeoutMs = 3000) {
+  const start = Date.now()
+  while (Date.now() - start < timeoutMs) {
+    if (predicate()) return
+    await tick(10)
+  }
+  throw Error('Timed out waiting for condition')
+}
+
+function sine(ms, sampleRate = 16000, amplitude = 0.08, freq = 300) {
+  const out = new Float32Array(Math.round((sampleRate * ms) / 1000))
+  for (let i = 0; i < out.length; i++) out[i] = Math.sin((2 * Math.PI * freq * i) / sampleRate) * amplitude
+  return out
+}
+
+function createFakeSpeech({ softDrain } = {}) {
+  const state = { pushes: 0, lookahead: true, softDrains: 0 }
+  let onSpeech = null
+  const factory = (_dir, callback) => {
+    onSpeech = callback
+    return {
+      push(samples) {
+        state.pushes += samples.length
+      },
+      setLookahead(value) {
+        state.lookahead = value
+      },
+      softDrain: softDrain
+        ? () => {
+            state.softDrains += 1
+            return softDrain(state.softDrains)
+          }
+        : undefined,
+      close() {},
+    }
+  }
+  return { state, factory, emit: (text, final) => onSpeech?.(text, final) }
+}
+
+async function connect(t, { plan, handlers = {}, extra = {}, fake: providedFake } = {}) {
+  const fake = providedFake || createFakeSpeech()
+  const protocol = new LocalLiveProtocol({
+    speech: { dir: 'voice-test', pack: 'zh-en', language: 'auto' },
+    speechFactory: fake.factory,
+    plan,
+    synth: async () => Buffer.alloc(320, 1),
+    platform: 'win32',
+    stepDelayMs: 0,
+    frameWaitMs: 300,
+    ...extra,
+  })
+  const live = new LiveSession(
+    {
+      apiKey: 'local',
+      protocol,
+      model: 'offline-asr + test-vision',
+      tagFrame: (image) => ({ image, scaleY: 1 }),
+      Socket: LocalLiveSocket,
+      frameIntervalMs: 5000,
+      maxFrameAgeMs: 20000,
+    },
+    { onFreshFrame: () => live.sendFrame(SAMPLE_JPEG, { force: true }), ...handlers },
+  )
+  t.after(() => live.close())
+  await live.connect()
+  live.setScreenSharing(true)
+  live.sendFrame(SAMPLE_JPEG, { force: true })
+  return { live, fake, protocol }
+}
+
+test('Local Live waits for softDrain before fallback-dispatching a partial', async (t) => {
+  let releaseDrain
+  const fake = createFakeSpeech({
+    softDrain: () => new Promise((resolve) => { releaseDrain = () => resolve(true) }),
+  })
+  const plans = []
+  const { live, protocol } = await connect(t, {
+    fake,
+    plan: async (task) => {
+      plans.push(task)
+      return [{ name: 'done', text: '完成' }]
+    },
+  })
+  live.setMicActive(true)
+  protocol.pushPcm(sine(320))
+  fake.emit('点击保存', false)
+  await tick(40)
+  protocol.pushPcm(new Float32Array(16000 * 0.6))
+  await waitFor(() => fake.state.softDrains === 1)
+  await tick(360)
+  assert.equal(plans.length, 0, 'must not plan the partial before softDrain finishes')
+  fake.emit('点击保存按钮', true)
+  releaseDrain()
+  await waitFor(() => plans.length === 1)
+  assert.equal(plans[0].goal, '点击保存按钮')
+})
+
+test('Local Live merges a clause final across a short natural pause', async (t) => {
+  const plans = []
+  const entries = []
+  const { live, fake, protocol } = await connect(t, {
+    plan: async (task) => {
+      plans.push(task)
+      return [{ name: 'click', x: 10, y: 20 }]
+    },
+    handlers: { onProposeActions: async (entry) => { entries.push(entry); return { status: 'executed', executed: true, executedActions: entry.actions } } },
+  })
+  live.setMicActive(true)
+  protocol.pushPcm(sine(320))
+  fake.emit('点击保存按钮', true)
+  await tick(300)
+  assert.equal(plans.length, 0, 'final arriving while user still speaks must wait for next endpoint')
+  fake.emit('然后确认', false)
+  fake.emit('然后确认', true)
+  await tick(80)
+  assert.equal(plans.length, 0)
+  protocol.pushPcm(new Float32Array(16000 * 0.6))
+  await waitFor(() => entries.length === 1)
+  assert.equal(plans.length, 1)
+  assert.match(plans[0].goal, /点击保存按钮.*然后确认/)
+})
+
+test('Local Live mic testing reports transcripts without planning or executing actions', async (t) => {
+  const plans = []
+  const micTests = []
+  const { live, fake, protocol } = await connect(t, {
+    plan: async (task) => {
+      plans.push(task)
+      return [{ name: 'done', text: '完成' }]
+    },
+    handlers: { onMicTest: (entry) => micTests.push(entry) },
+  })
+  live.setMicActive(true)
+  assert.equal(protocol.setMicTesting(true), true)
+  fake.emit('测试一下', false)
+  fake.emit('测试麦克风', true)
+  await waitFor(() => micTests.some((entry) => entry.text === '测试麦克风' && entry.final === true))
+  await tick(250)
+  assert.equal(plans.length, 0)
+  assert.equal(protocol.setMicTesting(false), false)
+  fake.emit('打开设置', true)
+  await waitFor(() => plans.length === 1)
+  assert.equal(plans[0].goal, '打开设置')
+})

@@ -376,7 +376,7 @@ export class LiveSession {
     // Qwen can be waiting for a fresh frame between calls with no request in flight.
     // Keep listening for interruptions, but never interrupt the user's own recording.
     const awaitingResponse = this.protocol?.busy && !this.protocol.recording
-    const canInterrupt = this.autoBargeIn && (this.speaking || this.pendingCalls.size > 0 || awaitingResponse)
+    const canInterrupt = !this.protocol?.ownsBargeIn && this.autoBargeIn && (this.speaking || this.pendingCalls.size > 0 || awaitingResponse)
     if (canInterrupt || this.liveGoal?.paused) {
       let sum = 0
       for (let i = 0; i < samples.length; i++) {
@@ -409,6 +409,7 @@ export class LiveSession {
     } else {
       this.bargeInSamples = 0
     }
+    if (this.protocol?.pushPcm?.(samples)) return true
     const data = float32ToPcm16Base64(samples)
     if (!data) return false
     return this.#sendJson({
@@ -855,14 +856,19 @@ export class LiveSession {
         continue
       }
 
-      if (!isSingleLiveInteraction(validated)) {
+      const batchValid = typeof this.protocol?.validateBatch === 'function'
+        ? this.protocol.validateBatch(validated)
+        : isSingleLiveInteraction(validated)
+      if (!batchValid) {
         immediateResponses.push({
           id: callId,
           name,
           response: formatToolOutcome({
             status: 'rejected',
             reason: 'multiple_interactions_not_allowed',
-            error: '每次工具调用只能提交单次交互（例如单次点击，或单次点击并输入该字段）',
+            error: typeof this.protocol?.validateBatch === 'function'
+              ? '同一次提案最多包含一次点击；键盘与输入步骤可接在该次点击之后，打字或滚动后需要点击时请分到下一轮。'
+              : '每次工具调用只能提交单次交互（例如单次点击，或单次点击并输入该字段）',
             executed: false,
           }),
         })

@@ -1,12 +1,23 @@
 import { lang, pick, t } from './language.mjs'
 const $ = (id) => document.getElementById(id)
 const time = (ms) => (ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(2) + ' s')
+let shownReport = null
 export function showReport(report) {
   const area = $('activity')
   area.hidden = !report
+  if (!report) {
+    if (shownReport !== null) {
+      shownReport = null
+      area.open = false
+      $('workflow').replaceChildren()
+    }
+    return
+  }
+  // Keep the user's open/closed step history state across re-renders.
+  if (report === shownReport) return
+  shownReport = report
   area.open = false
   $('workflow').replaceChildren()
-  if (!report) return
   const { actions, elapsedMs, reported, requests, tokens } = report
   const number = (val) => val.toLocaleString(lang === 'zh' ? 'zh-CN' : lang === 'es' ? 'es-419' : 'en')
   const parts = [actions + pick(actions === 1 ? ' action' : ' actions', ' 步', actions === 1 ? ' acción' : ' acciones'), time(elapsedMs)]

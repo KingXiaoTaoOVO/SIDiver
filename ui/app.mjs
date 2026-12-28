@@ -123,9 +123,143 @@ function saveMicDeviceId(id) {
     else localStorage.removeItem(MIC_DEVICE_KEY)
   } catch {}
 }
+const LIVE_MIC_PREFS_KEY = 'liveMicPrefs'
+const LIVE_MIC_DEFAULTS = Object.freeze({
+  sensitivity: 'normal',
+  endpointMs: 380,
+  bargeIn: true,
+  echoCancellation: true,
+  noiseSuppression: true,
+  autoGainControl: true,
+  hotwordsEnabled: true,
+})
+function readLiveMicPrefs() {
+  let saved = {}
+  try {
+    saved = JSON.parse(localStorage.getItem(LIVE_MIC_PREFS_KEY) || '{}') || {}
+  } catch {
+    saved = {}
+  }
+  return {
+    sensitivity: ['high', 'normal', 'low'].includes(saved.sensitivity) ? saved.sensitivity : LIVE_MIC_DEFAULTS.sensitivity,
+    endpointMs: [240, 380, 500, 700].includes(Number(saved.endpointMs)) ? Number(saved.endpointMs) : LIVE_MIC_DEFAULTS.endpointMs,
+    bargeIn: saved.bargeIn !== false,
+    echoCancellation: saved.echoCancellation !== false,
+    noiseSuppression: saved.noiseSuppression !== false,
+    autoGainControl: saved.autoGainControl !== false,
+    hotwordsEnabled: saved.hotwordsEnabled !== false,
+  }
+}
+function saveLiveMicPrefs() {
+  try {
+    localStorage.setItem(LIVE_MIC_PREFS_KEY, JSON.stringify(liveMicPrefs))
+  } catch {}
+}
+function syncLiveMicControls() {
+  if ($('liveMicSensitivity')) $('liveMicSensitivity').value = liveMicPrefs.sensitivity
+  if ($('liveMicEndpoint')) $('liveMicEndpoint').value = String(liveMicPrefs.endpointMs)
+  for (const [id, key] of [
+    ['liveMicAec', 'echoCancellation'],
+    ['liveMicNs', 'noiseSuppression'],
+    ['liveMicAgc', 'autoGainControl'],
+    ['liveMicBargeIn', 'bargeIn'],
+    ['liveMicHotwords', 'hotwordsEnabled'],
+  ]) {
+    if ($(id)) $(id).checked = liveMicPrefs[key] !== false
+  }
+  const device = $('liveMicDevice')
+  if (device) device.value = micDeviceId || ''
+}
+function setLiveMicMeter(level = 0) {
+  if ($('liveMicLevel')) $('liveMicLevel').value = Math.max(0, Math.min(1, level))
+}
+function liveMicOptions() {
+  return {
+    owner: 'live',
+    deviceId: micDeviceId,
+    echoCancellation: liveMicPrefs.echoCancellation !== false,
+    noiseSuppression: liveMicPrefs.noiseSuppression !== false,
+    autoGainControl: liveMicPrefs.autoGainControl !== false,
+    onFallback() {
+      micDeviceId = ''
+      saveMicDeviceId('')
+      if ($('micDevice')) $('micDevice').value = ''
+      if ($('liveMicDevice')) $('liveMicDevice').value = ''
+    },
+    onSamples(samples) {
+      if (!liveState.ready) return
+      let sum = 0
+      for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i]
+      const rms = Math.sqrt(sum / Math.max(1, samples.length))
+      const next = Math.max(Number($('liveMicLevel')?.value || 0) * 0.93, Math.min(1, rms / 0.25))
+      setLiveMicMeter(next)
+    },
+    onEnded() {
+      if (!liveState.ready) return
+      liveAudio.stop()
+      call('liveStop').catch(() => {})
+    },
+  }
+}
+async function reopenLiveMic() {
+  if (!liveState.ready || !liveState.micActive) return true
+  try {
+    const opened = await openMic(liveSampleRate || 16000, liveMicOptions())
+    if (!opened) {
+      liveAudio.stop()
+      await call('liveStop').catch(() => {})
+      return false
+    }
+    return true
+  } catch (e) {
+    liveAudio.stop()
+    await call('liveStop').catch(() => {})
+    report(e?.name === 'NotAllowedError' ? '请允许使用麦克风并重试' : e?.message || '麦克风打开失败')
+    return false
+  }
+}
+function pushLiveMicPrefs({ restart = false } = {}) {
+  saveLiveMicPrefs()
+  call('liveMicConfig', { prefs: liveMicPrefs }).catch(() => {})
+  if (restart && liveState.ready) void reopenLiveMic()
+}
+function stopLiveMicTest() {
+  if (!liveMicTestActive) return
+  liveMicTestActive = false
+  call('liveMicTest', { active: false }).catch(() => {})
+  if ($('liveMicTestBtn')) $('liveMicTestBtn').textContent = '测试麦克风'
+  if ($('liveMicTestResult')) $('liveMicTestResult').textContent = ''
+}
+let liveModelWarmRequested = false
+function warmLocalLiveModel() {
+  if (!native || liveModelWarmRequested) return
+  liveModelWarmRequested = true
+  call('liveWarm')
+    .then((ok) => { if (!ok) liveModelWarmRequested = false })
+    .catch(() => { liveModelWarmRequested = false })
+}
+function appendLiveTranscriptLog(role, text) {
+  const log = $('liveTranscriptLog')
+  if (!log || !text) return
+  const cls = role === 'user' ? 'liveTranscriptUser' : 'liveTranscriptModel'
+  const last = log.lastElementChild
+  if (role === 'user' && last && last.classList.contains('liveTranscriptUser')) {
+    last.textContent = text
+    return
+  }
+  const row = document.createElement('div')
+  row.className = 'liveTranscriptRow ' + cls
+  row.textContent = (role === 'user' ? '你：' : '助手：') + text
+  log.appendChild(row)
+  while (log.children.length > 8) log.removeChild(log.firstElementChild)
+  log.scrollTop = log.scrollHeight
+}
 let acting,
   micOn = false,
   micDeviceId = native ? readSavedMicDeviceId() : '',
+  liveMicPrefs = readLiveMicPrefs(),
+  liveSampleRate = 16000,
+  liveMicTestActive = false,
   voiceTriggerMode = native ? readSavedVoiceTriggerMode() : 'toggle',
   pttState = 'idle',
   globalPttState = 'idle',
@@ -2005,7 +2139,7 @@ function acceptsVoiceHints() {
 }
 
 function endListening({ keepRetryHint = false } = {}) {
-  endMic()
+  endMic('local-mic')
   micOn = false
   voiceReady = false
   if (!keepRetryHint) retryHint = ''
@@ -2020,12 +2154,16 @@ async function refreshMicDevices() {
   const devices = await listMicrophones()
   if (run !== micListRun) return
   const select = $('micDevice')
-  const options = [new Option(t('系统默认'), '')]
-  devices.forEach((device, index) => {
-    options.push(new Option(device.label || `${t('麦克风')} ${index + 1}`, device.deviceId))
-  })
-  select.replaceChildren(...options)
-  select.value = micDeviceId && devices.some((d) => d.deviceId === micDeviceId) ? micDeviceId : ''
+  const liveSelect = $('liveMicDevice')
+  for (const target of [select, liveSelect]) {
+    if (!target) continue
+    const options = [new Option(t('系统默认'), '')]
+    devices.forEach((device, index) => {
+      options.push(new Option(device.label || `${t('麦克风')} ${index + 1}`, device.deviceId))
+    })
+    target.replaceChildren(...options)
+    target.value = micDeviceId && devices.some((d) => d.deviceId === micDeviceId) ? micDeviceId : ''
+  }
 }
 
 function openSpeechSetup() {
@@ -2485,10 +2623,30 @@ function event(op, data) {
       if (!liveState.ready) {
         blockedAudioTurn = ''
         liveAudio.stop()
+        endMic('live')
+        setLiveMicMeter(0)
+        liveMicTestActive = false
+        if ($('liveMicTestBtn')) $('liveMicTestBtn').textContent = '测试麦克风'
+        if ($('liveMicTestResult')) $('liveMicTestResult').textContent = ''
       } else if (blockedAudioTurn && `${liveState.sessionId || ''}:${liveState.turnId || ''}` !== blockedAudioTurn) {
         blockedAudioTurn = ''
       }
       refreshLive()
+      break
+    case 'liveMicTest':
+      if (data?.active === false) {
+        liveMicTestActive = false
+        if ($('liveMicTestBtn')) $('liveMicTestBtn').textContent = '测试麦克风'
+        break
+      }
+      if (!liveState.ready) break
+      liveMicTestActive = true
+      if ($('liveMicTestBtn')) $('liveMicTestBtn').textContent = '停止测试'
+      if ($('liveMicTestResult')) {
+        $('liveMicTestResult').textContent = data?.text
+          ? (data.final ? '识别结果：' : '正在识别：') + data.text
+          : '请对着麦克风说一句话…'
+      }
       break
     case 'liveAudioChunk':
       if (
@@ -2517,6 +2675,7 @@ function event(op, data) {
         $('feedback').hidden = false
         $('feedback').dataset.phase = phase === 'idle' ? 'done' : phase
         $('status').textContent = prefix + data.text
+        appendLiveTranscriptLog(data.role === 'user' ? 'user' : 'model', data.text)
       }
       break
     case 'displays':
@@ -3490,6 +3649,13 @@ function refreshLive() {
       }
   const connected = liveState.ready === true
   const connecting = liveState.state === 'connecting'
+  if ($('liveMicBox')) $('liveMicBox').hidden = !isLocal
+  syncLiveMicControls()
+  const liveTestBtn = $('liveMicTestBtn')
+  if (liveTestBtn) {
+    liveTestBtn.disabled = !connected || !isLocal || connecting
+    liveTestBtn.textContent = liveMicTestActive ? '停止测试' : '测试麦克风'
+  }
   const input = $('liveInput')
   const qwenOnly = cfg.mode === 'qwen-live'
   providerSelect.disabled = liveBusy || qwenOnly
@@ -4991,7 +5157,10 @@ if (native) {
   }
   $('liveBox').ontoggle = () => {
     if (!$('liveBox').open) resetQwenForm()
-    else refreshLive()
+    else {
+      warmLocalLiveModel()
+      refreshLive()
+    }
   }
   $('qwenForm').onsubmit = (e) => {
     e.preventDefault()
@@ -5008,12 +5177,14 @@ if (native) {
     resetQwenForm()
     const nextProvider = $('liveProvider').value
     liveProviderChoice = nextProvider
+    if (nextProvider === 'local') warmLocalLiveModel()
     if (liveState.ready || liveState.state === 'connecting') {
       liveBusy = true
       refreshLive()
       try {
         liveAudio.stop()
-        if (liveState.micActive) endMic()
+        stopLiveMicTest()
+        endMic('live')
         await call('liveStop')
       } catch (e) {
         report(e)
@@ -5040,7 +5211,8 @@ if (native) {
     try {
       if (liveState.ready || liveState.state === 'connecting') {
         liveAudio.stop()
-        if (liveState.micActive) endMic()
+        stopLiveMicTest()
+        endMic('live')
         await call('liveStop')
       } else {
         const provider = selectedLiveProvider()
@@ -5048,27 +5220,25 @@ if (native) {
           provider,
           consent: true,
           liveSpeed: $('liveSpeed').value || 'default',
+          micPrefs: { ...liveMicPrefs },
           ...(provider === 'qwen' ? { inputMode: $('liveInput').value } : {}),
           ...(provider === 'openai' ? { voice: $('liveVoice').value || 'alloy' } : {}),
         })
         if (res?.sampleRate) {
-          await openMic(res.sampleRate, {
-            deviceId: micDeviceId,
-            onFallback() {
-              micDeviceId = ''
-              saveMicDeviceId('')
-              $('micDevice').value = ''
-            },
-            onEnded: () => {
-              liveAudio.stop()
-              call('liveStop').catch(() => {})
-            },
-          })
+          liveSampleRate = res.sampleRate
+          await call('liveMicConfig', { prefs: liveMicPrefs }).catch(() => {})
+          const opened = await openMic(res.sampleRate, liveMicOptions())
+          if (!opened) {
+            liveAudio.stop()
+            await call('liveStop').catch(() => {})
+            report('麦克风打开失败，请检查设备连接后重试')
+          }
         }
       }
     } catch (e) {
       liveAudio.stop()
-      if (liveState.micActive) endMic()
+      stopLiveMicTest()
+      endMic('live')
       await call('liveStop').catch(() => {})
       report(e)
     } finally {
@@ -5107,12 +5277,70 @@ if (native) {
     }
     if (!settingsOpen) showSettings()
     $('liveBox').open = true
+    warmLocalLiveModel()
     $('liveBox').scrollIntoView({ block: 'center' })
   }
   $('setupVoice').onclick = openSpeechSetup
   $('micDevice').onchange = () => {
     micDeviceId = $('micDevice').value
     saveMicDeviceId(micDeviceId)
+    if ($('liveMicDevice')) $('liveMicDevice').value = micDeviceId
+    if (liveState.ready) void reopenLiveMic()
+  }
+  $('liveMicDevice').onchange = () => {
+    micDeviceId = $('liveMicDevice').value
+    saveMicDeviceId(micDeviceId)
+    if ($('micDevice')) $('micDevice').value = micDeviceId
+    if (liveState.ready) void reopenLiveMic()
+  }
+  for (const [id, key] of [
+    ['liveMicAec', 'echoCancellation'],
+    ['liveMicNs', 'noiseSuppression'],
+    ['liveMicAgc', 'autoGainControl'],
+  ]) {
+    if (!$(id)) continue
+    $(id).onchange = () => {
+      liveMicPrefs = { ...liveMicPrefs, [key]: $(id).checked }
+      pushLiveMicPrefs({ restart: true })
+    }
+  }
+  for (const [id, key] of [
+    ['liveMicBargeIn', 'bargeIn'],
+    ['liveMicHotwords', 'hotwordsEnabled'],
+  ]) {
+    if (!$(id)) continue
+    $(id).onchange = () => {
+      liveMicPrefs = { ...liveMicPrefs, [key]: $(id).checked }
+      pushLiveMicPrefs()
+    }
+  }
+  if ($('liveMicSensitivity')) {
+    $('liveMicSensitivity').onchange = () => {
+      liveMicPrefs = { ...liveMicPrefs, sensitivity: $('liveMicSensitivity').value }
+      pushLiveMicPrefs()
+    }
+  }
+  if ($('liveMicEndpoint')) {
+    $('liveMicEndpoint').onchange = () => {
+      liveMicPrefs = { ...liveMicPrefs, endpointMs: Number($('liveMicEndpoint').value) || 380 }
+      pushLiveMicPrefs()
+    }
+  }
+  if ($('liveMicTestBtn')) {
+    $('liveMicTestBtn').onclick = async () => {
+      if (!liveState.ready) return report('请先连接本地实时语音，再测试麦克风')
+      const next = !liveMicTestActive
+      try {
+        const res = await call('liveMicTest', { active: next })
+        liveMicTestActive = res?.active === true
+        $('liveMicTestBtn').textContent = liveMicTestActive ? '停止测试' : '测试麦克风'
+        if ($('liveMicTestResult')) {
+          $('liveMicTestResult').textContent = liveMicTestActive ? '请对着麦克风说一句话…' : ''
+        }
+      } catch (e) {
+        report(e)
+      }
+    }
   }
   $('voiceTriggerMode').onchange = () => {
     if (pttController.isActive()) void pttController.cancel('mode-change')

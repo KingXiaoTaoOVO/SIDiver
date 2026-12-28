@@ -613,6 +613,38 @@
           </div>
         </div>
         <label class="setting" id="liveScreenRow" for="liveScreenToggle">共享选区画面（允许受控桌面动作）<input type="checkbox" id="liveScreenToggle" autocomplete="off" disabled></label>
+        <div id="liveMicBox" class="liveMicBox" hidden>
+          <div class="liveMicTitle">本地实时语音 · 麦克风设置</div>
+          <div class="setting"><label for="liveMicDevice">实时语音麦克风</label>
+            <select id="liveMicDevice" autocomplete="off"><option value="">系统默认</option></select></div>
+          <div class="setting"><label for="liveMicLevel">输入电平</label>
+            <meter id="liveMicLevel" min="0" max="1" value="0"></meter></div>
+          <div class="liveMicToggles">
+            <label class="liveMicCheck" for="liveMicAec"><input type="checkbox" id="liveMicAec" autocomplete="off" checked>回声消除</label>
+            <label class="liveMicCheck" for="liveMicNs"><input type="checkbox" id="liveMicNs" autocomplete="off" checked>降噪</label>
+            <label class="liveMicCheck" for="liveMicAgc"><input type="checkbox" id="liveMicAgc" autocomplete="off" checked>自动增益</label>
+            <label class="liveMicCheck" for="liveMicBargeIn"><input type="checkbox" id="liveMicBargeIn" autocomplete="off" checked>允许说话打断播报</label>
+            <label class="liveMicCheck" for="liveMicHotwords"><input type="checkbox" id="liveMicHotwords" autocomplete="off" checked>热词纠错</label>
+          </div>
+          <div class="setting"><label for="liveMicSensitivity">拾音灵敏度</label>
+            <select id="liveMicSensitivity" autocomplete="off">
+              <option value="high">高（轻声也响应）</option>
+              <option value="normal" selected>标准（推荐）</option>
+              <option value="low">低（嘈杂环境）</option>
+            </select></div>
+          <div class="setting"><label for="liveMicEndpoint">句尾停顿判定</label>
+            <select id="liveMicEndpoint" autocomplete="off">
+              <option value="240">240 ms（极快）</option>
+              <option value="380" selected>380 ms（推荐）</option>
+              <option value="500">500 ms（稳妥）</option>
+              <option value="700">700 ms（长句）</option>
+            </select></div>
+          <div class="liveMicTestRow">
+            <button id="liveMicTestBtn" type="button" class="outline" disabled>测试麦克风</button>
+            <span id="liveMicTestResult" role="status"></span>
+          </div>
+        </div>
+        <div id="liveTranscriptLog" class="liveTranscriptLog" aria-live="polite"></div>
         <p id="liveNote" role="status"></p>
       </details>
       <details id="advanced">

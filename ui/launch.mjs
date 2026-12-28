@@ -405,7 +405,7 @@ export function createLaunch({ call, connected, settings, practice, micDevice, g
     const { id, timer, test, capturing } = micCheck
     micCheck = null
     clearTimeout(timer)
-    if (capturing) endMic()
+    if (capturing) endMic('local-mic')
     $('micLevel').value = 0
     if (test) {
       call('voiceTest', { id, stop: true })
@@ -428,6 +428,7 @@ export function createLaunch({ call, connected, settings, practice, micDevice, g
       check.capturing = true
       const opened = await openMic(16000, {
         deviceId: micDevice(),
+        manualSend: true,
         onSamples(samples) {
           if (check !== micCheck) return
           let peak = 0

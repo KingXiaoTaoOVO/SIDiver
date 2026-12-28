@@ -1069,13 +1069,13 @@ export async function checkIncrementalUI(browser, origin, lang) {
   assert.equal(applied.guide, false)
   assert.equal(applied.prelocate, false)
   assert.equal(applied.brain, 'dual')
-  assert.equal(applied.askPolicy, 'smart')
+  assert.equal(applied.askPolicy, 'auto')
   assert.equal(applied.modelSlot, 'deepseek')
   assert.equal(applied.mode, 'vision')
   assert.equal(applied.speed, 'fast')
   assert.equal(await $('mic').getAttribute('aria-pressed'), 'false')
   assert(await $('panelPolicy').isVisible())
-  assert.equal(await $('panelPolicy').inputValue(), 'smart')
+  assert.equal(await $('panelPolicy').inputValue(), 'auto')
   assert.equal(await $('panelPolicy').locator('[value=turbo]').isDisabled(), true)
   // One-click fallback from floating bar back to always!
   await $('panelPolicy').selectOption('always')
@@ -1101,12 +1101,12 @@ export async function checkIncrementalUI(browser, origin, lang) {
   assert.equal(await $('askPolicy').inputValue(), 'smart')
   await $('apply').click()
   assert.equal(await page.evaluate(() => window.applied.brain), 'single')
-  // Standby launch: askPolicy selector (smart default, turbo session-only and never persisted).
+  // Standby launch: askPolicy selector (auto default, turbo session-only and never persisted).
   await page.evaluate(() => localStorage.removeItem('askPolicy'))
   await page.goto(url + '&standby')
   await page.waitForSelector('body.standby #quickCommand')
   assert(await $('launchAskPolicyRow').isVisible())
-  assert.equal(await $('launchAskPolicy').inputValue(), 'smart')
+  assert.equal(await $('launchAskPolicy').inputValue(), 'auto')
   await $('launchAskPolicy').selectOption('turbo')
   assert.match(
     await $('launchPolicyHint').innerText(),
@@ -1913,7 +1913,7 @@ export async function checkIncrementalUI(browser, origin, lang) {
   assert.equal((await $('launchGuideRow').innerText()).trim(), lang === 'en' ? 'Guide only' : '只标注，不操作')
   assert.equal(await $('launchGuide').isChecked(), false)
   assert(await $('launchAskPolicyRow').isVisible())
-  assert.equal(await $('launchAskPolicy').inputValue(), 'smart')
+  assert.equal(await $('launchAskPolicy').inputValue(), 'auto')
   assert(await $('launchPrelocateRow').isVisible())
   const normalDisclosure = await $('launchDisclosure').innerText()
   const normalStart = await $('launchStart').innerText()
@@ -1941,7 +1941,7 @@ export async function checkIncrementalUI(browser, origin, lang) {
   assert.equal(await page.locator('#launchStart svg').count(), 1)
   await $('launchGuide').uncheck()
   assert(await $('launchAskPolicyRow').isVisible())
-  assert.equal(await $('launchAskPolicy').inputValue(), 'smart')
+  assert.equal(await $('launchAskPolicy').inputValue(), 'auto')
   assert(await $('launchPrelocateRow').isVisible())
   assert.equal(await $('launchPrelocate').isChecked(), false)
   assert.equal(await $('launchDisclosure').innerText(), normalDisclosure)

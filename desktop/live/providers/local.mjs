@@ -1,17 +1,94 @@
 // Full-duplex local voice + screen loop for SIDiver.
 //
-// It plugs into LiveSession through the same protocol boundary used by the
-// cloud Live adapters. Microphone PCM is recognized on-device, screen frames
-// stay bound to frame IDs, and every proposed interaction still goes through
-// LiveSession's frame checks, approval floor and verified input dispatch.
+// On-device ASR runs in SpeechPool's worker thread (never blocking the Electron
+// main thread), with adaptive VAD endpointing, non-terminating softDrain flushes,
+// VAD/partial barge-in, clause-aware echo filtering, whole-utterance stop words,
+// speculative pre-planning on stable partials, frame prefetch while speaking,
+// warm SAPI speech synthesis, and safe multi-step batches.
 import { randomUUID } from 'node:crypto'
-import { Speech } from '../../speech.mjs'
+import { applySpeechHotwords } from '../../speech-hotwords.mjs'
+import { joinUtteranceParts } from '../../ptt.mjs'
+import { unfinished, localControl } from '../../voice-intent.mjs'
+import { amendSpeech } from '../../voice-flow.mjs'
+import { SpeechPool } from '../../speech-pool.mjs'
 import { synthesize } from '../streams/synthetic.mjs'
-import { LIVE_TOOL_NAME } from '../tools.mjs'
+import { createSapiSynthesizer } from '../sapi-tts.mjs'
+import { isLocalLiveSequence, LIVE_TOOL_NAME } from '../tools.mjs'
+import {
+  AdaptiveVad,
+  TranscriptEcho,
+  cleanTranscript,
+  isNoiseTranscript,
+  isStopUtterance,
+  goalsMatch,
+  normalizeGoalKey,
+  normalizeMicPrefs,
+  DEFAULT_MIC_PREFS,
+} from '../local-voice.mjs'
 
 const DEFAULT_MAX_STEPS = 12
 const DEFAULT_FRAME_WAIT_MS = 1_800
-const DEFAULT_STEP_DELAY_MS = 350
+const DEFAULT_STEP_DELAY_MS = 120
+
+let sharedAsrPool = null
+function getSharedLiveAsrPool() {
+  if (!sharedAsrPool) {
+    sharedAsrPool = new SpeechPool(undefined, { stopIdleMs: 300_000, warmIdleMs: 300_000 })
+  }
+  return sharedAsrPool
+}
+
+export function warmLocalLiveAsr(speechConfig = {}) {
+  if (!speechConfig?.dir) return false
+  return getSharedLiveAsrPool().warm({
+    path: speechConfig.dir,
+    speed: 'fast',
+    pack: speechConfig.pack || undefined,
+    language: speechConfig.language || '',
+    hotwords: speechConfig.hotwords || '',
+  })
+}
+
+// Resolve once the shared Local Live recognizer is warm (or after timeout).
+// Used by the connect path so the UI can honestly show "connecting" while the
+// first cold model load happens instead of silently queuing the first command.
+export function waitLocalLiveAsr(speechConfig = {}, timeoutMs = 25000) {
+  if (!speechConfig?.dir) return Promise.resolve(false)
+  return new Promise((resolve) => {
+    let settled = false
+    const finish = (ok) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(ok)
+    }
+    const timer = setTimeout(() => finish(false), Math.max(1000, Number(timeoutMs) || 25000))
+    timer.unref?.()
+    try {
+      const pool = getSharedLiveAsrPool()
+      if (pool.isWarmFor({ path: speechConfig.dir, speed: 'fast', pack: speechConfig.pack || undefined, language: speechConfig.language || '', hotwords: speechConfig.hotwords || '' })) {
+        finish(true)
+        return
+      }
+      pool.warm({
+        path: speechConfig.dir,
+        speed: 'fast',
+        pack: speechConfig.pack || undefined,
+        language: speechConfig.language || '',
+        hotwords: speechConfig.hotwords || '',
+        onWarm: () => finish(true),
+        onError: () => finish(false),
+      })
+    } catch {
+      finish(false)
+    }
+  })
+}
+
+export function closeLocalLiveAsrPool() {
+  sharedAsrPool?.close()
+  sharedAsrPool = null
+}
 
 function decodePcm16Float32(base64) {
   let bytes
@@ -35,12 +112,6 @@ function speechNormalize(text) {
     .trim()
 }
 
-function echoKey(text) {
-  return speechNormalize(text)
-    .replace(/[\s，。,.!！?？、；;:："'“”‘’()（）[\]【】]/g, '')
-    .toLowerCase()
-}
-
 function doneSpeech(text) {
   const raw = typeof text === 'string' ? text.trim() : ''
   if (!raw || /^(?:complete|completed|done|完成|已完成)$/i.test(raw)) return '完成'
@@ -50,12 +121,16 @@ function doneSpeech(text) {
 
 function failureSpeech(response) {
   const reason = response?.reason || ''
-  if (reason === 'user_rejected') return '操作已取消。'
-  if (reason === 'needs_approval' || reason === 'approval_required') return '这一步需要你确认。'
+  if (reason === 'user_rejected' || reason === 'rejected') return '这一步没有执行。'
+  if (reason === 'needs_approval' || reason === 'approval_required' || reason === 'message_review') return '这一步需要你确认，确认后我再继续。'
   if (reason === 'cancelled' || reason === 'turn_complete' || reason === 'disconnected') return '操作已取消。'
   if (response?.status === 'unknown' || response?.uncertain) return '操作结果不确定，请先检查屏幕。'
   if (response?.status === 'partial') return '只完成了部分操作，请检查屏幕。'
   return '操作没有成功，请检查屏幕后重试。'
+}
+
+function isInputAction(a) {
+  return a && a.name !== 'done' && a.name !== 'wait' && a.name !== 'mark' && a.name !== 'clear' && a.name !== 'move'
 }
 
 export class LocalLiveSocket {
@@ -109,45 +184,72 @@ export class LocalLiveProtocol {
   id = 'local'
   name = 'Local Live'
   inputMode = 'microphone'
+  ownsBargeIn = true
 
   constructor({
     speech,
     plan,
     speak,
     speechFactory,
-    synth = synthesize,
+    synth,
     platform = process.platform,
     maxSteps = DEFAULT_MAX_STEPS,
     frameWaitMs = DEFAULT_FRAME_WAIT_MS,
     stepDelayMs = DEFAULT_STEP_DELAY_MS,
+    micPrefs,
+    asrPool,
+    onStopCommand,
+    speculative,
+    speculativeDelayMs = 220,
+    finalCoalesceMs = 120,
+    repairPauseMs = 1200,
+    continuationMs = 460,
   } = {}) {
-    if (!speech?.dir) throw Error('本地实时语音缺少离线语音包')
+    const externalAsr = speech && typeof speech.push === 'function' ? speech : null
+    if (!externalAsr && !speech?.dir) throw Error('本地实时语音缺少离线语音包')
     if (typeof plan !== 'function') throw Error('本地实时语音缺少视觉规划器')
-    this.speechConfig = { ...speech }
+    this.speechConfig = externalAsr ? { dir: '', pack: 'zh-en', language: 'auto' } : { ...speech }
+    this.externalAsr = externalAsr
     this.plan = plan
     this.speak = typeof speak === 'function' ? speak : null
+    this.ownsSynth = !synth
+    this.synth = synth || createSapiSynthesizer({ platform, fallback: synthesize })
     this.speechFactory = speechFactory
-    this.synth = synth
+    this.asrPool = asrPool || null
     this.platform = platform
+    this.onStopCommand = typeof onStopCommand === 'function' ? onStopCommand : null
     this.maxSteps = Math.max(1, Math.min(24, Number(maxSteps) || DEFAULT_MAX_STEPS))
     this.frameWaitMs = Math.max(200, Number(frameWaitMs) || DEFAULT_FRAME_WAIT_MS)
-    this.stepDelayMs = Math.max(0, Number(stepDelayMs) || DEFAULT_STEP_DELAY_MS)
+    this.stepDelayMs = Math.max(0, Number(stepDelayMs) || 0)
+    this.finalCoalesceMs = Math.max(0, Number(finalCoalesceMs) || 0)
+    this.repairPauseMs = Math.max(200, Number(repairPauseMs) || 1200)
+    this.continuationMs = Math.max(0, Number(continuationMs) || 0)
+    // Unit tests using fake speech factories expect partials never to trigger
+    // plans unless speculation is explicitly enabled. Real sessions enable it.
+    this.speculative = speculative !== undefined ? Boolean(speculative) : !speechFactory
+    this.speculativeDelayMs = Math.max(50, Number(speculativeDelayMs) || 220)
+
+    this.micPrefs = normalizeMicPrefs(micPrefs || {})
+    this.vad = new AdaptiveVad({
+      sensitivity: this.micPrefs.sensitivity,
+      endpointMs: this.micPrefs.endpointMs,
+    })
+    this.echo = new TranscriptEcho()
 
     this.live = null
     this.fail = null
     this.closed = true
     this.busy = false
     this.recording = false
+    this.micTesting = false
     this.speech = null
     this.latestFrame = null
     this.frameSeq = 0
     this.taskEpoch = 0
     this.runController = null
+    this.ttsController = null
+    this.specController = null
     this.planning = false
-    // Keep the LiveSession frameContext frozen while the request-based planner
-    // works on one specific tagged frame. Otherwise a continuously updating
-    // screen would rotate frameId during a multi-second vision call and make
-    // every planned click fail frame binding before it reaches the executor.
     this.freezeFrames = false
     this.currentCall = null
     this.goal = ''
@@ -156,23 +258,66 @@ export class LocalLiveProtocol {
     this.staleRetries = 0
     this.lastSpoken = ''
     this.lastSpokenAt = 0
+    this.ttsTailUntil = 0
     this.lastPartial = ''
     this.lastPartialAt = 0
     this.lastFinal = ''
     this.lastFinalAt = 0
-    this.idleTimer = null
+    this.lastStopAt = -10_000
+    this.lastPartialBargeAt = 0
+    this.lastSpeechPrefetchAt = 0
+
+    this.utteranceParts = []
+    this.currentPartial = ''
+    this.dispatchTimer = null
+    this.partialIdleTimer = null
+    this.repairWaiting = false
+    this.continuedOnce = false
+    this.specTimer = null
+    this.specPlan = null
+    this.specCount = 0
   }
 
-  #kickIdleFlush() {
-    clearTimeout(this.idleTimer)
-    this.idleTimer = setTimeout(() => {
-      this.idleTimer = null
-      if (this.closed) return
+  get partialIdleMs() {
+    return Math.max(this.micPrefs.endpointMs + 520, 900)
+  }
+
+  validateBatch(actions) {
+    return isLocalLiveSequence(actions)
+  }
+
+  setMicPrefs(prefs = {}) {
+    this.micPrefs = normalizeMicPrefs(prefs, this.micPrefs)
+    this.vad.setPrefs({ sensitivity: this.micPrefs.sensitivity, endpointMs: this.micPrefs.endpointMs })
+    return { ...this.micPrefs }
+  }
+
+  getMicPrefs() {
+    return { ...this.micPrefs }
+  }
+
+  setMicTesting(active) {
+    const next = Boolean(active)
+    if (next === this.micTesting) return this.micTesting
+    this.micTesting = next
+    this.#clearUtteranceTimers()
+    this.utteranceParts = []
+    this.currentPartial = ''
+    this.#abortSpeculative()
+    if (next) {
       try {
-        this.speech?.drain?.()
+        this.ttsController?.abort()
+        this.live?.stopAudio?.('mic_test')
       } catch {}
-    }, 800)
-    this.idleTimer.unref?.()
+      try {
+        this.speech?.flush?.()
+      } catch {}
+    } else {
+      try {
+        this.speech?.flush?.()
+      } catch {}
+    }
+    return this.micTesting
   }
 
   headers() {
@@ -183,12 +328,42 @@ export class LocalLiveProtocol {
     this.live = live
     this.fail = fail
     this.closed = false
+    if (this.externalAsr) {
+      this.speech = this.externalAsr
+      try { this.speech.setLookahead?.(false) } catch {}
+      return
+    }
     const { dir, pack, language, hotwords } = this.speechConfig
     const options = pack ? { pack, language, hotwords } : {}
-    this.speech = this.speechFactory
-      ? this.speechFactory(dir, (text, final) => this.#onSpeech(text, final), 'fast', options)
-      : new Speech(dir, (text, final) => this.#onSpeech(text, final), 'fast', options)
-    this.speech.setLookahead?.(false)
+    if (this.speechFactory) {
+      this.speech = this.speechFactory(dir, (text, final) => this.#onSpeech(text, final), 'fast', options)
+      this.speech.setLookahead?.(false)
+      return
+    }
+    const pool = this.asrPool || getSharedLiveAsrPool()
+    this.asrPool = pool
+    pool.start({
+      path: dir,
+      speed: 'fast',
+      pack: pack || 'zh-en',
+      language: language || '',
+      hotwords: this.micPrefs.hotwordsEnabled ? hotwords || '' : '',
+      lookahead: false,
+      onText: (text, final) => this.#onSpeech(text, final),
+      onError: () => {
+        if (!this.closed) {
+          try { this.live?.handlers?.onError?.('本地语音识别引擎异常，请重开实时语音或检查语音包。') } catch {}
+        }
+      },
+    })
+    this.speech = {
+      push: (samples) => pool.push(samples),
+      softDrain: () => pool.softDrain(1200),
+      flush: () => pool.flush(),
+      close: () => pool.stop(),
+    }
+    // Preload SAPI warm worker in parallel with model connection.
+    try { this.synth?.warm?.() } catch {}
   }
 
   pausedState() {
@@ -201,10 +376,17 @@ export class LocalLiveProtocol {
     return !this.freezeFrames
   }
 
+  // Cancel current planning/reply state without tearing down the ASR stream.
   interrupt() {
     this.taskEpoch += 1
     this.runController?.abort()
     this.runController = null
+    this.ttsController?.abort()
+    this.ttsController = null
+    this.#abortSpeculative()
+    this.#clearUtteranceTimers()
+    this.utteranceParts = []
+    this.currentPartial = ''
     this.planning = false
     this.freezeFrames = false
     this.currentCall = null
@@ -218,19 +400,107 @@ export class LocalLiveProtocol {
   dispose() {
     if (this.closed) return
     this.closed = true
-    clearTimeout(this.idleTimer)
-    this.idleTimer = null
-    this.taskEpoch += 1
-    this.runController?.abort()
-    this.runController = null
-    this.planning = false
-    this.freezeFrames = false
-    this.currentCall = null
-    this.busy = false
+    this.interrupt()
     try {
-      this.speech?.close?.()
+      if (this.speech && !this.speechFactory && !this.externalAsr) {
+        this.speech.close?.() // pool.stop(): keeps shared worker warm
+      } else {
+        this.speech?.close?.()
+      }
     } catch {}
     this.speech = null
+    if (this.ownsSynth) {
+      try { this.synth?.close?.() } catch {}
+    }
+  }
+
+  // Direct PCM path from LiveSession.pushAudio (avoids base64 round-trip).
+  pushPcm(samples) {
+    if (this.closed || !samples?.length) return true
+    if (!this.live?.ready || !this.live?.micActive) return true
+    try {
+      this.speech?.push?.(samples)
+    } catch {}
+    let activity = null
+    try {
+      activity = this.vad.push(samples)
+    } catch {}
+    if (!activity) return true
+
+    if (this.vad.speechActive && this.live.screenSharing && !this.freezeFrames) {
+      const now = Date.now()
+      if (now - this.lastSpeechPrefetchAt >= 360) {
+        this.lastSpeechPrefetchAt = now
+        this.#prefetchFrame()
+      }
+    }
+
+    if (!this.micTesting) {
+      // User resumed speaking before a pending dispatch fired (e.g. a natural
+      // mid-sentence pause): keep the accumulated parts and wait for the next
+      // endpoint instead of executing the truncated first clause.
+      if ((activity.started || activity.bargeStarted) && this.dispatchTimer) {
+        if (this.includePartialOnDispatch && this.currentPartial && this.utteranceParts.at(-1) !== this.currentPartial) {
+          this.utteranceParts.push(this.currentPartial)
+        }
+        clearTimeout(this.dispatchTimer)
+        this.dispatchTimer = null
+        this.includePartialOnDispatch = false
+      }
+      // Sustained voice onset while assistant is speaking -> immediate full-duplex
+      // barge-in stop of playback (when WebRTC echo cancellation is active).
+      if (this.micPrefs.bargeIn && this.micPrefs.echoCancellation !== false && this.live.speaking && activity.bargeStarted) {
+        try {
+          this.ttsController?.abort()
+          this.ttsController = null
+          this.live.stopAudio('barge_in')
+        } catch {}
+      }
+      // Continuous user voice during a silent planning/executing phase: cancel
+      // stale planning early without disturbing ASR (no first-syllable loss).
+      if (this.micPrefs.bargeIn && !this.live.speaking && (this.planning || this.currentCall) && activity.bargeStarted) {
+        const now = Date.now()
+        if (now - this.lastPartialBargeAt > 900) {
+          this.lastPartialBargeAt = now
+          this.#bargeInLive('barge_in')
+        }
+      }
+      // Silence endpoint: flush remaining ASR tokens without ending the stream.
+      if (activity.ended) {
+        this.#onVadUtteranceEnd()
+      }
+    }
+    return true
+  }
+
+  #bargeInLive(reason) {
+    try {
+      this.live?.interrupt?.(reason)
+    } catch {
+      this.interrupt()
+    }
+  }
+
+  #executeStop() {
+    this.interrupt()
+    try {
+      this.onStopCommand?.()
+    } catch {}
+    if (this.live?.ready) {
+      try {
+        this.live.interrupt('user_interrupt')
+      } catch {}
+      const epoch = this.taskEpoch
+      void this.#respond(epoch, '已停止。')
+    }
+  }
+
+  #prefetchFrame() {
+    if (!this.live?.screenSharing || this.freezeFrames || this.closed) return
+    try {
+      const fn = this.live.handlers?.onPrefetchFrame || this.live.handlers?.onFreshFrame
+      fn?.()
+    } catch {}
   }
 
   #deliver(event) {
@@ -246,49 +516,258 @@ export class LocalLiveProtocol {
     })
   }
 
+  #isEchoText(clean) {
+    const activeTts = Boolean(this.live?.speaking || Date.now() < this.ttsTailUntil)
+    return this.echo.isEcho(clean, { activeTts })
+  }
+
   #onSpeech(text, final) {
-    if (this.closed || !text) return
-    const clean = String(text).trim()
-    if (!clean) return
-    if (!final) {
-      const now = Date.now()
-      if (clean === this.lastPartial || (now - this.lastPartialAt < 120 && clean.length <= this.lastPartial.length)) return
-      this.lastPartial = clean
-      this.lastPartialAt = now
-      this.#pushTranscript(clean, false)
+    if (this.closed) return
+    const now = Date.now()
+    let clean = cleanTranscript(text)
+    if (isNoiseTranscript(clean)) return
+    if (this.micPrefs.hotwordsEnabled && this.speechConfig.hotwords) {
+      try {
+        clean = applySpeechHotwords(clean, this.speechConfig.hotwords) || clean
+      } catch {}
+    }
+
+    if (this.micTesting) {
+      try {
+        this.live?.handlers?.onMicTest?.({ text: clean, final: Boolean(final) })
+      } catch {}
       return
     }
-    const now = Date.now()
+
+    // Whole-utterance stop words always cut through — never treated as echo.
+    if (isStopUtterance(clean)) {
+      if (now - this.lastStopAt < 1500 && clean === this.lastStopText) return
+      this.lastStopAt = now
+      this.lastStopText = clean
+      this.#executeStop()
+      return
+    }
+
+    // Drop TTS acoustic self-echo (neither triggers barge-in nor executes).
+    if (this.#isEchoText(clean)) return
+
+    if (!final) {
+      if (clean === this.lastPartial && now - this.lastPartialAt < 100) return
+      // A fresh non-echo partial while a previous turn is still planning means
+      // the user is talking over it — abort the stale turn promptly.
+      if ((this.planning || this.currentCall) && clean.length >= 2 && now - this.lastPartialBargeAt > 700) {
+        this.lastPartialBargeAt = now
+        this.#bargeInLive('barge_in')
+        this.utteranceParts = []
+      }
+      this.lastPartial = clean
+      this.lastPartialAt = now
+      this.currentPartial = clean
+      this.#pushTranscript(joinUtteranceParts([...this.utteranceParts, clean]), false)
+      this.#kickPartialIdle()
+      if (this.speculative) this.#scheduleSpeculative(joinUtteranceParts([...this.utteranceParts, clean]))
+      return
+    }
+
     if (clean === this.lastFinal && now - this.lastFinalAt < 500) return
     this.lastFinal = clean
     this.lastFinalAt = now
     this.lastPartial = ''
-    // Ignore an echo of our own TTS reply if it leaks back into the mic.
-    if (this.live?.speaking || now - this.lastSpokenAt < 1_200) {
-      const a = echoKey(clean)
-      const b = echoKey(this.lastSpoken)
-      if (a && b && (a === b || (a.length >= 4 && (b.includes(a) || a.includes(b))))) return
+    this.currentPartial = ''
+    clearTimeout(this.partialIdleTimer)
+    this.partialIdleTimer = null
+
+    // Replacement command arriving while previous command is still planning or
+    // executing: barge in immediately and start planning on fresh frame.
+    if ((this.planning || this.currentCall) && !goalsMatch(clean, this.goal)) {
+      this.utteranceParts = []
+      this.#handleUtterance(clean)
+      return
     }
-    this.#pushTranscript(clean, true)
-    this.#handleUtterance(clean)
+
+    if (this.utteranceParts.at(-1) !== clean) this.utteranceParts.push(clean)
+    this.#pushTranscript(joinUtteranceParts(this.utteranceParts), true)
+    // A clause final can arrive while the user is already speaking the next
+    // clause ("点击保存按钮，然后确认"). Hold it until the next VAD endpoint so
+    // both clauses are planned as one utterance.
+    if (!this.vad.speechActive) this.#scheduleDispatch(this.finalCoalesceMs)
+  }
+
+  #kickPartialIdle() {
+    clearTimeout(this.partialIdleTimer)
+    this.partialIdleTimer = setTimeout(() => {
+      this.partialIdleTimer = null
+      if (this.closed || this.vad.speechActive || this.micTesting) return
+      this.#onVadUtteranceEnd()
+    }, this.partialIdleMs)
+    this.partialIdleTimer.unref?.()
+  }
+
+  #onVadUtteranceEnd() {
+    if (this.closed || this.micTesting) return
+    if (!this.utteranceParts.length && !this.currentPartial) return
+    const epoch = this.taskEpoch
+    const finalAt = this.lastFinalAt
+    const partialAt = this.currentPartial
+    let drain = null
+    try {
+      if (typeof this.speech?.softDrain === 'function') drain = this.speech.softDrain()
+      else if (typeof this.speech?.drain === 'function' && !this.speechFactory) drain = this.speech.drain()
+    } catch {}
+    // Give non-terminating worker drain a short window to deliver its final.
+    // When a real softDrain promise is available, wait for the worker FIFO to
+    // finish first: on a busy CPU the queued PCM can take longer than 220ms,
+    // and dispatching the partial early would execute a truncated command and
+    // then treat the real final as a second command.
+    if (drain && typeof drain.then === 'function') {
+      void drain
+        .then(() => {
+          if (this.closed || this.micTesting || epoch !== this.taskEpoch) return
+          if (this.lastFinalAt !== finalAt) return
+          if (this.currentPartial !== partialAt) return
+          if (this.vad.speechActive) return
+          if (!partialAt && !this.utteranceParts.length) return
+          this.#scheduleDispatch(Math.max(120, this.finalCoalesceMs), { includePartial: true })
+        })
+        .catch(() => {})
+      return
+    }
+    if (this.vad.speechActive) return
+    const hasPendingSegments = this.utteranceParts.length > 0
+    this.#scheduleDispatch(hasPendingSegments ? this.finalCoalesceMs : Math.max(220, this.finalCoalesceMs + 80), { includePartial: true })
+  }
+
+  #clearUtteranceTimers() {
+    clearTimeout(this.dispatchTimer)
+    this.dispatchTimer = null
+    clearTimeout(this.partialIdleTimer)
+    this.partialIdleTimer = null
+    clearTimeout(this.specTimer)
+    this.specTimer = null
+    this.includePartialOnDispatch = false
+    this.repairWaiting = false
+    this.continuedOnce = false
+  }
+
+  #scheduleDispatch(delayMs, { includePartial = false } = {}) {
+    if (includePartial) this.includePartialOnDispatch = true
+    clearTimeout(this.dispatchTimer)
+    this.dispatchTimer = setTimeout(() => {
+      this.dispatchTimer = null
+      void this.#flushUtterance()
+    }, Math.max(0, delayMs))
+    this.dispatchTimer.unref?.()
+  }
+
+  async #flushUtterance() {
+    if (this.closed || this.micTesting) return
+    const parts = this.utteranceParts.slice()
+    if (this.includePartialOnDispatch && this.currentPartial) parts.push(this.currentPartial)
+    this.includePartialOnDispatch = false
+    const text = joinUtteranceParts(parts)
+    if (!text || isNoiseTranscript(text)) {
+      this.utteranceParts = []
+      return
+    }
+    const amended = amendSpeech(text)
+    if (amended.pending && this.repairPauseMs > 0) {
+      if (this.repairWaiting) {
+        // Still no replacement after the repair pause: ask instead of executing
+        // the retracted prefix.
+        this.repairWaiting = false
+        this.utteranceParts = []
+        this.currentPartial = ''
+        await this.#respond(this.taskEpoch, '请告诉我需要改成什么。')
+        return
+      }
+      // User paused mid-correction ("点击保存不对..."). Give time to supply
+      // replacement; never execute the retracted prefix.
+      this.utteranceParts = parts
+      this.repairWaiting = true
+      this.#scheduleDispatch(this.repairPauseMs)
+      return
+    }
+    this.repairWaiting = false
+    if (unfinished(text) && !this.continuedOnce && this.continuationMs > 0) {
+      this.continuedOnce = true
+      this.utteranceParts = parts
+      this.#scheduleDispatch(this.continuationMs, { includePartial: true })
+      return
+    }
+    this.utteranceParts = []
+    this.currentPartial = ''
+    this.continuedOnce = false
+    this.#handleUtterance(amended.text || text)
+  }
+
+  #scheduleSpeculative(partialText) {
+    clearTimeout(this.specTimer)
+    this.specTimer = null
+    if (!this.speculative || !partialText || partialText.length < 2) return
+    if (isNoiseTranscript(partialText) || unfinished(partialText) || amendSpeech(partialText).pending) return
+    if (this.planning || this.currentCall || this.micTesting || this.closed) return
+    this.specTimer = setTimeout(() => {
+      this.specTimer = null
+      void this.#startSpeculative(partialText)
+    }, this.speculativeDelayMs)
+    this.specTimer.unref?.()
+  }
+
+  #abortSpeculative() {
+    clearTimeout(this.specTimer)
+    this.specTimer = null
+    this.specController?.abort()
+    this.specController = null
+    this.specPlan = null
+    if (!this.planning) this.freezeFrames = false
+  }
+
+  async #startSpeculative(text) {
+    if (this.closed || !this.live?.ready || !this.live.screenSharing) return
+    if (this.planning || this.currentCall || this.micTesting || this.busy) return
+    if (this.specCount >= 2) return
+    const frame = this.#frame()
+    if (!frame) return
+    this.specCount += 1
+    const controller = (this.specController = new AbortController())
+    const signal = controller.signal
+    this.freezeFrames = true
+    try {
+      const actions = await this.plan({
+        goal: text,
+        history: [],
+        rounds: 1,
+        image: frame.dataUrl,
+        frameId: frame.frameId,
+        signal,
+        speculative: true,
+      })
+      if (signal.aborted || this.closed || this.micTesting) return
+      if (Array.isArray(actions) && actions.length) {
+        this.specPlan = { key: normalizeGoalKey(text), goal: text, actions, frameId: frame.frameId, at: Date.now() }
+      }
+    } catch {
+      // Speculative failures are silent; committed turn will plan normally.
+    } finally {
+      if (this.specController === controller) this.specController = null
+      if (!this.planning) this.freezeFrames = false
+    }
   }
 
   #handleUtterance(text) {
     if (this.closed) return
-    if (/^(?:停止|停下|取消|别动|stop|cancel)[。.!！,，\s]*$/i.test(text)) {
-      if (this.live?.ready) {
-        try {
-          this.live.interrupt('user_interrupt')
-          const epoch = ++this.taskEpoch
-          void this.#respond(epoch, '已停止。')
-        } catch {}
-      }
+    if (isStopUtterance(text)) {
+      this.#executeStop()
+      return
+    }
+    if (localControl(text) === 'pause') {
+      this.#bargeInLive('pause')
+      this.onStopCommand?.('pause')
+      void this.#respond(this.taskEpoch, '已暂停。')
       return
     }
     if (this.live?.speaking || this.planning || this.currentCall) {
-      try {
-        this.live.interrupt('barge_in')
-      } catch {}
+      this.#bargeInLive('barge_in')
     }
     this.taskEpoch += 1
     this.runController?.abort()
@@ -298,6 +777,34 @@ export class LocalLiveProtocol {
     this.steps = 0
     this.staleRetries = 0
     this.busy = true
+
+    // Reuse an already-computed speculative plan if it matches the final goal
+    // and its exact frame is still the current bound frame.
+    const spec = this.specPlan
+    this.#abortSpeculative()
+    this.specCount = 0
+    if (spec && this.steps === 0 && goalsMatch(spec.goal, text) && Date.now() - spec.at < 12_000) {
+      const ctx = this.live?.frameContext
+      const maxAge = Number(this.live?.maxFrameAgeMs) || 5_000
+      const freshEnough = ctx && ctx.reliable && ctx.frameId === spec.frameId && Date.now() - ctx.capturedAt <= maxAge - 300
+      if (freshEnough && spec.actions.some(isInputAction) && isLocalLiveSequence(spec.actions)) {
+        const epoch = this.taskEpoch
+        if (!this.live?.screenSharing) {
+          void this.#respond(epoch, '请先开启共享画面，然后再说一次指令。')
+          return
+        }
+        this.freezeFrames = true
+        const nonDone = spec.actions.filter((a) => a?.name !== 'done')
+        const last = spec.actions.at(-1)
+        const includesDone = last?.name === 'done'
+        this.#emitToolCall(epoch, { frameId: spec.frameId }, spec.actions, {
+          doneText: includesDone ? last?.text : '',
+          nonDoneCount: nonDone.length,
+        })
+        return
+      }
+    }
+
     if (!this.live?.screenSharing) {
       const epoch = this.taskEpoch
       void this.#respond(epoch, '请先开启共享画面，然后再说一次指令。')
@@ -307,8 +814,11 @@ export class LocalLiveProtocol {
   }
 
   submit(text) {
-    const clean = typeof text === 'string' ? text.trim() : ''
+    const clean = typeof text === 'string' ? cleanTranscript(text) : ''
     if (this.closed || !clean) return false
+    this.utteranceParts = []
+    this.currentPartial = ''
+    this.#clearUtteranceTimers()
     this.#pushTranscript(clean, true)
     this.#handleUtterance(clean)
     return true
@@ -345,8 +855,7 @@ export class LocalLiveProtocol {
       const frame = this.#frame(requireCapturedAt)
       if (frame) return frame
       const now = Date.now()
-      // captureLiveFrame(true) aborts any in-flight capture; throttle forced
-      // captures so a slow screenshot is not starved by rapid polling.
+      // Throttle fresh-frame requests so a slow screenshot is not starved.
       if (now - lastRequest >= 350) {
         lastRequest = now
         try {
@@ -359,8 +868,36 @@ export class LocalLiveProtocol {
     return null
   }
 
+  #emitToolCall(epoch, frame, actions, { doneText = '', nonDoneCount } = {}) {
+    const callId = 'local-' + randomUUID().replace(/-/g, '').slice(0, 12)
+    const last = actions.at(-1)
+    const includesDone = last?.name === 'done'
+    this.currentCall = {
+      id: callId,
+      epoch,
+      actions,
+      includesDone,
+      doneText: includesDone ? last?.text : doneText,
+      frameId: frame.frameId,
+    }
+    this.planning = false
+    this.#deliver({
+      toolCall: {
+        functionCalls: [
+          {
+            id: callId,
+            name: LIVE_TOOL_NAME,
+            args: { goal: this.goal, frameId: frame.frameId, actions },
+          },
+        ],
+      },
+    })
+    void nonDoneCount
+  }
+
   async #planNext({ retryStale = false, freshAfter = 0 } = {}) {
     if (this.closed || !this.live?.ready || !this.live.screenSharing) return
+    this.#abortSpeculative()
     const epoch = this.taskEpoch
     const controller = (this.runController = new AbortController())
     const signal = controller.signal
@@ -393,6 +930,7 @@ export class LocalLiveProtocol {
       } catch (error) {
         if (signal.aborted || this.closed || epoch !== this.taskEpoch) return
         this.planning = false
+        this.freezeFrames = false
         const message = '视觉模型规划失败，请检查模型连接后重试。'
         try {
           this.live.handlers.onError?.(message)
@@ -418,40 +956,20 @@ export class LocalLiveProtocol {
         if (!retryStale && this.staleRetries < 1) {
           this.staleRetries++
           this.planning = false
-          void this.#planNext({ retryStale: true })
+          this.freezeFrames = false
+          void this.#planNext({ retryStale: true, freshAfter: Date.now() })
         } else {
           this.planning = false
           await this.#respond(epoch, '画面已经变化，请重新说一次指令。')
         }
         return
       }
-      const callId = 'local-' + randomUUID().replace(/-/g, '').slice(0, 12)
-      const last = actions.at(-1)
-      const includesDone = last?.name === 'done'
-      this.currentCall = {
-        id: callId,
-        epoch,
-        actions,
-        includesDone,
-        doneText: includesDone ? last?.text : '',
-        frameId: frame.frameId,
-      }
-      this.planning = false
-      this.#deliver({
-        toolCall: {
-          functionCalls: [
-            {
-              id: callId,
-              name: LIVE_TOOL_NAME,
-              args: { goal: this.goal, frameId: frame.frameId, actions },
-            },
-          ],
-        },
-      })
+      this.#emitToolCall(epoch, frame, actions)
     } catch {
       if (!signal.aborted && !this.closed && epoch === this.taskEpoch) {
         this.planning = false
         this.busy = false
+        this.freezeFrames = false
         this.#deliver({ serverContent: { turnComplete: true } })
       }
     }
@@ -488,14 +1006,23 @@ export class LocalLiveProtocol {
         return
       }
       const controller = (this.runController = new AbortController())
-      await this.#sleep(this.stepDelayMs, controller.signal)
+      // Give the UI a brief settle window before grabbing the post-action
+      // frame; this also avoids racing the next frame capture against the
+      // tool-result acknowledgement.
+      await this.#sleep(Math.max(35, this.stepDelayMs), controller.signal)
       if (controller.signal.aborted || this.closed || epoch !== this.taskEpoch) return
       // Never plan the next step from a pre-action screenshot: wait for a frame
       // captured after the previous input settled.
       void this.#planNext({ freshAfter: Date.now() })
       return
     }
-    if (response.reason === 'frame_binding_unavailable' && this.staleRetries < 1) {
+    if (response.reason === 'frame_binding_unavailable' && this.staleRetries < 2) {
+      this.staleRetries++
+      void this.#planNext({ freshAfter: Date.now() })
+      return
+    }
+    if (response.status === 'failed' && !response.executed && this.staleRetries < 2 &&
+      /目标已变化|无法绑定当前观察帧|持续变化|stale|frame/i.test(String(response.error || response.reason || ''))) {
       this.staleRetries++
       void this.#planNext({ freshAfter: Date.now() })
       return
@@ -517,20 +1044,25 @@ export class LocalLiveProtocol {
     if (text) {
       this.#deliver({ serverContent: { outputTranscription: { text } } })
     }
-    let controller = this.runController
-    if (!controller || controller.signal.aborted) controller = this.runController = new AbortController()
+    const ttsController = new AbortController()
+    this.ttsController = ttsController
+    const signal = ttsController.signal
     if (text) {
       let pcm = null
       try {
-        if (this.speak) pcm = await this.speak(text, controller.signal)
-        else if (this.platform === 'win32' && this.synth) pcm = await this.synth(text, controller.signal)
+        if (this.speak) pcm = await this.speak(text, signal)
+        else if (this.platform === 'win32' && this.synth) pcm = await this.synth(text, signal, { language: this.speechConfig.language || 'zh' })
+        else if (this.synth) pcm = await this.synth(text, signal, { language: this.speechConfig.language || 'zh' })
       } catch {
-        if (controller.signal.aborted || this.closed || epoch !== this.taskEpoch) return
+        if (signal.aborted || this.closed || epoch !== this.taskEpoch) return
       }
-      if (this.closed || epoch !== this.taskEpoch) return
+      if (this.closed || signal.aborted || epoch !== this.taskEpoch) return
       if (pcm?.length) {
+        const durationMs = Math.ceil((Buffer.byteLength(pcm) / 2 / 16000) * 1000)
         this.lastSpoken = text
         this.lastSpokenAt = Date.now()
+        this.ttsTailUntil = this.lastSpokenAt + durationMs + 900
+        this.echo.add(text, { at: this.lastSpokenAt, durationMs })
         this.#deliver({
           serverContent: {
             modelTurn: {
@@ -547,8 +1079,8 @@ export class LocalLiveProtocol {
         })
       }
     }
-    if (this.closed || epoch !== this.taskEpoch) return
-    this.runController = null
+    if (this.closed || signal.aborted || epoch !== this.taskEpoch) return
+    if (this.ttsController === ttsController) this.ttsController = null
     this.#deliver({ serverContent: { turnComplete: true } })
   }
 
@@ -561,10 +1093,7 @@ export class LocalLiveProtocol {
       }
       if (payload?.realtimeInput?.audio) {
         const samples = decodePcm16Float32(payload.realtimeInput.audio.data)
-        if (samples.length) {
-          this.speech?.push(samples)
-          this.#kickIdleFlush()
-        }
+        if (samples.length) this.pushPcm(samples)
         return true
       }
       if (payload?.realtimeInput?.video) {
