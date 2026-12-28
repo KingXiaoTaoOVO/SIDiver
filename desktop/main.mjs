@@ -699,6 +699,43 @@ function prepareSpeech(turn) {
   })
 }
 
+// Local live full-duplex starts the independent reviewer in parallel with the
+// main vision planner. Both use the same frozen planning frame; the result is
+// held until there is a proposed click to compare, which cuts one full model
+// round-trip from every voice action.
+const liveReviewDrafts = []
+
+function rememberLiveReview(goal, verify) {
+  const now = Date.now()
+  for (let i = liveReviewDrafts.length - 1; i >= 0; i--) {
+    if (now - liveReviewDrafts[i].at > 30_000) liveReviewDrafts.splice(i, 1)
+  }
+  liveReviewDrafts.push({ goal: String(goal || ''), verify, at: now })
+  while (liveReviewDrafts.length > 6) liveReviewDrafts.shift()
+}
+
+function takeLiveReviewDraft(goal) {
+  const wanted = String(goal || '')
+  const now = Date.now()
+  for (let i = liveReviewDrafts.length - 1; i >= 0; i--) {
+    if (now - liveReviewDrafts[i].at > 30_000) liveReviewDrafts.splice(i, 1)
+  }
+  for (let i = liveReviewDrafts.length - 1; i >= 0; i--) {
+    const draft = liveReviewDrafts[i]
+    if (!draft.goal) continue
+    let match = draft.goal === wanted
+    if (!match && wanted.startsWith(draft.goal)) {
+      const tail = wanted.slice(draft.goal.length).replace(/^[\s,，。.!！?？、;；:：]+/, '')
+      match = /^(?:然后|接着|随后|之后|并且|再(?:去|把|帮我|点击|打开|输入|确认|保存|关闭)?|and then\b|then\b|after that\b|finally\b)/i.test(tail)
+    }
+    if (match) {
+      liveReviewDrafts.splice(i, 1)
+      return draft.verify
+    }
+  }
+  return null
+}
+
 function bindReview(task, frame, earlySignal, plannerFrame = frame) {
   if (task.config.brain !== 'dual' || task.config.guide) return
   let run = null
@@ -708,8 +745,9 @@ function bindReview(task, frame, earlySignal, plannerFrame = frame) {
     run = null
   }
   const view = { ...task, controls: control ? undefined : (task.controls ?? geometry) }
+  const draft = takeLiveReviewDraft(task.goal)
   const fallback = run
-    ? visualReviewer(run, view, plannerFrame, task.config.fastDecision ? undefined : earlySignal, timing)
+    ? (draft || visualReviewer(run, view, plannerFrame, task.config.fastDecision ? undefined : earlySignal, timing))
     : async () => {
         throw Error('视觉核验未完成，已取消点击')
       }
@@ -2736,14 +2774,44 @@ async function startLive(options = {}) {
       micActive: false,
       paused: null,
     })
-    // First cold load of the offline zipformer model can take 10-20s. Wait
-    // for warm-up before reporting the session ready, so the first spoken
-    // command is not silently queued behind model loading.
-    await waitLocalLiveAsr(speechWarmConfig, 25000).catch(() => false)
+    // First cold load of the offline zipformer model can take 10-35s on a busy
+    // machine. Never report the session ready (and never record microphone
+    // audio) until the recognizer can actually decode a sentence.
+    const asrReady = await waitLocalLiveAsr(speechWarmConfig, 90000).catch(() => false)
+    if (!asrReady) throw Error('本地语音识别模型加载失败或超时，请稍等片刻后重新连接实时语音。')
     const { frameIntervalMs, tagOptions } = liveFrameSettings(options)
     const plan = (task, signal) => {
       const planner = nativePlanner(slot, vision)
       const cfg = session.config
+      const liveConfig = {
+        ...cfg,
+        mode: 'vision',
+        desktop: true,
+        guide: cfg.guide === true,
+        continuous: false,
+        incremental: false,
+        fastDecision: false,
+        axTree: false,
+        localAx: false,
+        localOcr: false,
+        verifyGoal: false,
+      }
+      if (cfg.brain === 'dual' && !cfg.guide) {
+        try {
+          const view = {
+            goal: task.goal,
+            history: Array.isArray(task.history) ? task.history.slice(-4) : [],
+            activity: { route: 'local-live' },
+            config: liveConfig,
+            live: { provider: 'local-live' },
+            controls: control ? undefined : geometry,
+          }
+          // Planner and independent reviewer read the same frozen frame in
+          // parallel. bindReview consumes this completed verification when
+          // the proposed click reaches the safety/session path.
+          rememberLiveReview(task.goal, visualReviewer(planner, view, task.image, signal, timing))
+        } catch {}
+      }
       return planner(
         {
           goal: task.goal + LIVE_LOCAL_FRAME_NOTE,
@@ -2752,19 +2820,7 @@ async function startLive(options = {}) {
           memory: [],
           voice: true,
           activity: { route: 'local-live' },
-          config: {
-            ...cfg,
-            mode: 'vision',
-            desktop: true,
-            guide: cfg.guide === true,
-            continuous: false,
-            incremental: false,
-            fastDecision: false,
-            axTree: false,
-            localAx: false,
-            localOcr: false,
-            verifyGoal: false,
-          },
+          config: liveConfig,
         },
         task.image,
         signal,

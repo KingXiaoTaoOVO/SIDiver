@@ -2782,6 +2782,8 @@ function event(op, data) {
         if (data.role === 'user') {
           liveCaptionText = String(data.text).replace(/\s+/g, ' ').trim().slice(0, 180)
           liveReplyText = ''
+          liveDoneUntil = 0
+          clearTimeout(liveDoneTimer)
         } else {
           liveReplyText = String(data.text).replace(/\s+/g, ' ').trim().slice(0, 180)
         }

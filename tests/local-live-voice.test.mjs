@@ -95,6 +95,7 @@ test('Local Live waits for softDrain before fallback-dispatching a partial', asy
   await tick(40)
   protocol.pushPcm(new Float32Array(16000 * 0.6))
   await waitFor(() => fake.state.softDrains === 1)
+  assert.equal(protocol.working, true, 'the HUD must switch to working while the ASR tail is draining')
   await tick(360)
   assert.equal(plans.length, 0, 'must not plan the partial before softDrain finishes')
   fake.emit('点击保存按钮', true)
@@ -366,6 +367,91 @@ test('Local Live executes the first clause of a ready prefix plan and plans the 
   assert.equal(plans[1].goal, '点击保存按钮然后确认')
   assert.equal(plans[1].history.length, 1)
   assert.equal(plans[1].history[0].name, 'click')
+})
+
+test('Local Live keeps an in-flight speculative request alive while the same utterance grows', async (t) => {
+  const plans = []
+  const entries = []
+  let release
+  const { live, fake, protocol } = await connect(t, {
+    extra: {
+      speculative: true,
+      speculativeExec: true,
+      speculativeDelayMs: 10,
+      speculativeExecStableMs: 25,
+      finalCoalesceMs: 10,
+    },
+    plan: async (task) => {
+      plans.push(task)
+      if (plans.length === 1) await new Promise((resolve) => { release = resolve })
+      return [{ name: 'click', x: 10, y: 20 }, { name: 'done', text: '已点击保存' }]
+    },
+    handlers: {
+      onProposeActions: async (entry) => {
+        entries.push(entry)
+        return { status: 'executed', executed: true, executedActions: entry.actions }
+      },
+    },
+  })
+  live.setMicActive(true)
+  protocol.pushPcm(sine(320))
+  fake.emit('点击保存', false)
+  await waitFor(() => plans.length === 1)
+  fake.emit('点击保存按钮', false)
+  await tick(40)
+  fake.emit('点击保存按钮', false)
+  await tick(40)
+  assert.equal(plans[0].signal.aborted, false, 'growing partials must not abort the speculative vision request')
+  release()
+  await tick(30)
+  fake.emit('点击保存按钮', true)
+  protocol.pushPcm(new Float32Array(16000 * 0.5))
+  await waitFor(() => entries.length === 1)
+  assert.equal(entries[0].actions[0].name, 'click')
+  assert.equal(entries[0].actions.length, 2, 'the ready plan executes without waiting for another vision round-trip')
+})
+
+test('Local Live lets a repeated new command barge in on an action in flight', async (t) => {
+  let releaseFirst
+  const plans = []
+  const entries = []
+  const interrupts = []
+  const { live, fake, protocol } = await connect(t, {
+    extra: {
+      speculative: true,
+      speculativeExec: true,
+      speculativeDelayMs: 10,
+      speculativeExecStableMs: 25,
+      finalCoalesceMs: 10,
+    },
+    plan: async (task) => {
+      plans.push(task)
+      return [{ name: 'click', x: 10, y: 20 }, { name: 'done', text: '已点击保存' }]
+    },
+    handlers: {
+      onInterrupt: (entry) => interrupts.push(entry.reason),
+      onProposeActions: async (entry) => {
+        entries.push(entry)
+        if (entries.length === 1) await new Promise((resolve) => { releaseFirst = resolve })
+        return { status: 'executed', executed: true, executedActions: entry.actions }
+      },
+    },
+  })
+  live.setMicActive(true)
+  protocol.pushPcm(sine(320))
+  fake.emit('点击保存按钮', false)
+  await waitFor(() => entries.length === 1)
+  const firstEpoch = protocol.taskEpoch
+  fake.emit('打开浏览器', false)
+  await tick(130)
+  fake.emit('打开浏览器', false)
+  await waitFor(() => entries[0].abortController.signal.aborted === true)
+  assert.equal(interrupts.includes('barge_in'), true)
+  assert.equal(protocol.taskEpoch > firstEpoch, true)
+  live.sendFrame(SAMPLE_JPEG, { force: true })
+  await waitFor(() => entries.length === 2)
+  assert.equal(entries[1].actions[0].name, 'click', 'the interrupting command is planned and executed as the replacement turn')
+  releaseFirst?.()
 })
 
 test('Local Live mic testing reports transcripts without planning or executing actions', async (t) => {

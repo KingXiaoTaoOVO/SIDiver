@@ -52,7 +52,7 @@ export function warmLocalLiveAsr(speechConfig = {}) {
 // Resolve once the shared Local Live recognizer is warm (or after timeout).
 // Used by the connect path so the UI can honestly show "connecting" while the
 // first cold model load happens instead of silently queuing the first command.
-export function waitLocalLiveAsr(speechConfig = {}, timeoutMs = 25000) {
+export function waitLocalLiveAsr(speechConfig = {}, timeoutMs = 90000) {
   if (!speechConfig?.dir) return Promise.resolve(false)
   return new Promise((resolve) => {
     let settled = false
@@ -62,7 +62,7 @@ export function waitLocalLiveAsr(speechConfig = {}, timeoutMs = 25000) {
       clearTimeout(timer)
       resolve(ok)
     }
-    const timer = setTimeout(() => finish(false), Math.max(1000, Number(timeoutMs) || 25000))
+    const timer = setTimeout(() => finish(false), Math.max(1000, Number(timeoutMs) || 90000))
     timer.unref?.()
     try {
       const pool = getSharedLiveAsrPool()
@@ -296,6 +296,10 @@ export class LocalLiveProtocol {
     this.fail = null
     this.closed = true
     this.busy = false
+    this.turnActive = false
+    this.dispatching = false
+    this.bargeCandidate = null
+    this.bargeResetTimer = null
     this.recording = false
     this.micTesting = false
     this.speech = null
@@ -309,6 +313,7 @@ export class LocalLiveProtocol {
     this.speculating = false
     this.specGoal = ''
     this.pendingSpecText = ''
+    this.specRefreshText = ''
     this.specHoldTimer = null
     this.freezeFrames = false
     this.currentCall = null
@@ -349,7 +354,7 @@ export class LocalLiveProtocol {
   // The UI uses this to switch between distinct listening, working and
   // speaking island states without exposing planning internals.
   get working() {
-    return Boolean(this.busy || this.planning || this.currentCall || this.speculating)
+    return Boolean(this.busy || this.planning || this.currentCall || this.speculating || this.dispatching || this.turnActive)
   }
 
   #notifyActivity() {
@@ -358,7 +363,62 @@ export class LocalLiveProtocol {
     } catch {}
   }
 
+  #setDispatching(active) {
+    const next = Boolean(active)
+    if (this.dispatching === next) return
+    this.dispatching = next
+    this.#notifyActivity()
+  }
+
+  // True only when the user is producing a genuinely new utterance while a
+  // plan/action is still running. Two consistent streaming partials are
+  // required so ordinary ASR churn or a trailing syllable cannot cancel a
+  // click that was already set in motion.
+  #trackVoiceBarge(clean, now = Date.now()) {
+    if (!clean || clean.length < 2 || isNoiseTranscript(clean)) return false
+    if (isShortVoiceContinuation(clean)) return false
+    const activeGoal = cleanTranscript(this.earlyCommit?.latest || this.goal || '')
+    const candidateKey = normalizeGoalKey(clean)
+    const activeKey = normalizeGoalKey(activeGoal)
+    const related = Boolean(
+      candidateKey && activeKey &&
+        (candidateKey.startsWith(activeKey) || activeKey.startsWith(candidateKey) ||
+          candidateKey.includes(activeKey) || activeKey.includes(candidateKey) ||
+          keySimilarity(candidateKey, activeKey) >= 0.55)
+    )
+    if (related && !explicitVoiceChange(clean)) return false
+    const previous = this.bargeCandidate
+    const consistent = previous && (
+      clean.startsWith(previous.text) || previous.text.startsWith(clean) ||
+      keySimilarity(candidateKey, normalizeGoalKey(previous.text)) >= 0.6
+    )
+    if (consistent) {
+      previous.text = clean
+      previous.hits += 1
+    } else {
+      this.bargeCandidate = { text: clean, since: now, hits: 1 }
+    }
+    clearTimeout(this.bargeResetTimer)
+    this.bargeResetTimer = null
+    return explicitVoiceChange(clean) || (this.bargeCandidate.hits >= 2 && now - this.bargeCandidate.since >= 100)
+  }
+
+  #resetBargeTracking() {
+    this.bargeCandidate = null
+    clearTimeout(this.bargeResetTimer)
+    this.bargeResetTimer = null
+  }
+
   #clearEarlyState() {
+    if (!this.bargeCandidate) {
+      // Keep the candidate for a very short window: ASR can split the first
+      // new-command syllable across a partial and the next one.
+      this.bargeResetTimer = setTimeout(() => {
+        this.bargeCandidate = null
+        this.bargeResetTimer = null
+      }, 450)
+      this.bargeResetTimer.unref?.()
+    }
     clearTimeout(this.earlyTimer)
     this.earlyTimer = null
     this.earlyCommit = null
@@ -441,9 +501,11 @@ export class LocalLiveProtocol {
       },
     })
     this.speech = {
-      push: (samples) => pool.push(samples),
-      softDrain: () => pool.softDrain(1200),
-      flush: () => pool.flush(),
+      // While the recognizer is still loading, never queue live microphone
+      // audio; otherwise old speech is decoded minutes later.
+      push: (samples) => { if (pool.ready) pool.push(samples) },
+      softDrain: () => (pool.ready ? pool.softDrain(1200) : Promise.resolve(false)),
+      flush: () => { if (pool.ready) pool.flush() },
       close: () => pool.stop(),
     }
     // Preload SAPI warm worker in parallel with model connection.
@@ -470,12 +532,18 @@ export class LocalLiveProtocol {
     this.#abortSpeculative()
     this.#clearUtteranceTimers()
     this.#clearEarlyState()
+    this.#resetBargeTracking()
     this.utteranceParts = []
     this.currentPartial = ''
     this.planning = false
     this.freezeFrames = false
     this.currentCall = null
     this.busy = false
+    this.turnActive = false
+    this.dispatching = false
+    this.bargeCandidate = null
+    clearTimeout(this.bargeResetTimer)
+    this.bargeResetTimer = null
     this.goal = ''
     this.history = []
     this.steps = 0
@@ -533,6 +601,7 @@ export class LocalLiveProtocol {
         clearTimeout(this.dispatchTimer)
         this.dispatchTimer = null
         this.includePartialOnDispatch = false
+        if (!this.planning && !this.currentCall && !this.busy) this.#setDispatching(false)
       }
       // Sustained voice onset while assistant is speaking -> immediate full-duplex
       // barge-in stop of playback (when WebRTC echo cancellation is active).
@@ -561,6 +630,10 @@ export class LocalLiveProtocol {
     } catch {
       this.interrupt()
     }
+    // Interrupt advances the session turn and drops the old frame binding.
+    // Request a fresh frame immediately so the replacement command can start
+    // planning without waiting for the next periodic screenshot tick.
+    this.#prefetchFrame()
   }
 
   #executeStop() {
@@ -752,6 +825,8 @@ export class LocalLiveProtocol {
       }
       // Drop TTS acoustic self-echo (neither triggers barge-in nor executes).
       if (this.#isEchoText(clean)) return
+      const inFlight = Boolean(this.planning || this.currentCall || this.busy)
+      let barged = false
       const early = this.earlyCommit || this.earlyFollowUp
       if (early) {
         if (clean.length < 2) return
@@ -761,22 +836,40 @@ export class LocalLiveProtocol {
           this.#acceptEarlyPartial(fuzzy, clean)
           return
         }
-        // While an early-committed click/type is in flight, ASR trailing noise
-        // must not abort it. Only an explicit correction/cancel can break in.
-        if (this.earlyCommit && (this.currentCall || this.planning || this.busy) && !explicitVoiceChange(clean)) return
-        // A genuinely different correction: cancel the early turn and let the
-        // normal barge-in / replacement path handle it.
-        this.#clearEarlyState()
-        this.currentPartial = ''
-        this.utteranceParts = []
+        // Same-utterance trailing fragments must not abort an in-flight click.
+        // A genuinely new utterance (two consistent partials) is a real
+        // barge-in: stop the current plan/input, switch the HUD back to
+        // listening, and start recognizing the replacement command.
+        if (this.earlyCommit && inFlight) {
+          if (this.#trackVoiceBarge(clean, now) && now - this.lastPartialBargeAt > 500) {
+            this.lastPartialBargeAt = now
+            this.#resetBargeTracking()
+            this.#clearEarlyState()
+            this.#bargeInLive('barge_in')
+            this.utteranceParts = []
+            this.currentPartial = ''
+            barged = true
+          } else return
+        } else {
+          this.#clearEarlyState()
+          this.currentPartial = ''
+          this.utteranceParts = []
+        }
       }
       if (clean === this.lastPartial && now - this.lastPartialAt < 100) return
-      // Only explicit correction/cancellation speech may interrupt a plan that
-      // is still running; unrecognized live partials are ignored above.
-      if ((this.planning || this.currentCall) && clean.length >= 2 && now - this.lastPartialBargeAt > 700 && explicitVoiceChange(clean)) {
-        this.lastPartialBargeAt = now
-        this.#bargeInLive('barge_in')
-        this.utteranceParts = []
+      // Speaking a new command while planning or acting interrupts the old
+      // turn. Explicit correction/cancel words interrupt on the first partial;
+      // other new commands require two consistent partials.
+      if ((this.planning || this.currentCall || this.busy) && clean.length >= 2 && !barged &&
+          now - this.lastPartialBargeAt > 500) {
+        if (explicitVoiceChange(clean) || this.#trackVoiceBarge(clean, now)) {
+          this.lastPartialBargeAt = now
+          this.#resetBargeTracking()
+          this.#clearEarlyState()
+          this.#bargeInLive('barge_in')
+          this.utteranceParts = []
+          this.currentPartial = ''
+        }
       }
       this.lastPartial = clean
       this.lastPartialAt = now
@@ -898,8 +991,10 @@ export class LocalLiveProtocol {
     if (Date.now() - spec.at > 12_000) return false
     if (!text || text.length < 2 || isNoiseTranscript(text)) return false
     if (unfinished(text) || amendSpeech(text).pending || localControl(text)) return false
-    if (isSequenceExtension(spec.goal, text)) return false
-    if (!goalsMatch(spec.goal, text)) return false
+    if (isSequenceExtension(spec.goal, text)) {
+      const prefixStep = spec.actions.filter((action) => action?.name !== 'done')
+      if (!prefixStep.length || !prefixStep.some(isInputAction) || !isLocalLiveSequence(prefixStep)) return false
+    } else if (!goalsMatch(spec.goal, text)) return false
     if (!isLocalLiveSequence(spec.actions)) return false
     if (!spec.actions.some(isInputAction)) return false
     return true
@@ -912,6 +1007,13 @@ export class LocalLiveProtocol {
     if (this.planning || this.currentCall || this.busy || this.earlyCommit) return
     const text = joinUtteranceParts([...this.utteranceParts, this.currentPartial])
     if (!this.#canEarlyCommit(text)) return
+    // "点击保存按钮然后确认": as soon as the second clause begins, the first
+    // clause is linguistically complete and its plan is already ready. Run it
+    // right now instead of waiting for the user to finish the whole sentence.
+    if (this.specPlan && isSequenceExtension(this.specPlan.goal, text)) {
+      this.#commitEarly(text)
+      return
+    }
     const alreadyStable = Date.now() - this.lastPartialAt
     const wait = Math.max(0, this.speculativeExecStableMs - alreadyStable)
     this.earlyTimer = setTimeout(() => {
@@ -978,6 +1080,9 @@ export class LocalLiveProtocol {
     const epoch = this.taskEpoch
     const finalAt = this.lastFinalAt
     const partialAt = this.currentPartial
+    // The user has stopped speaking. Switch the island to "working" right
+    // now, even while the local ASR finishes draining the tail of the audio.
+    this.#setDispatching(true)
     let drain = null
     try {
       if (typeof this.speech?.softDrain === 'function') drain = this.speech.softDrain()
@@ -992,16 +1097,20 @@ export class LocalLiveProtocol {
       void drain
         .then(() => {
           if (this.closed || this.micTesting || epoch !== this.taskEpoch) return
-          if (this.lastFinalAt !== finalAt) return
-          if (this.currentPartial !== partialAt) return
-          if (this.vad.speechActive) return
-          if (!partialAt && !this.utteranceParts.length) return
+          if (this.lastFinalAt !== finalAt || this.currentPartial !== partialAt || this.vad.speechActive ||
+              (!partialAt && !this.utteranceParts.length)) {
+            if (!this.planning && !this.currentCall && !this.busy) this.#setDispatching(false)
+            return
+          }
           this.#scheduleDispatch(Math.max(12, this.finalCoalesceMs), { includePartial: true })
         })
-        .catch(() => {})
+        .catch(() => { this.#setDispatching(false) })
       return
     }
-    if (this.vad.speechActive) return
+    if (this.vad.speechActive) {
+      this.#setDispatching(false)
+      return
+    }
     const hasPendingSegments = this.utteranceParts.length > 0
     this.#scheduleDispatch(hasPendingSegments ? this.finalCoalesceMs : Math.max(90, this.finalCoalesceMs + 25), { includePartial: true })
   }
@@ -1022,6 +1131,7 @@ export class LocalLiveProtocol {
 
   #scheduleDispatch(delayMs, { includePartial = false } = {}) {
     if (includePartial) this.includePartialOnDispatch = true
+    this.#setDispatching(true)
     clearTimeout(this.dispatchTimer)
     this.dispatchTimer = setTimeout(() => {
       this.dispatchTimer = null
@@ -1038,6 +1148,7 @@ export class LocalLiveProtocol {
     const text = joinUtteranceParts(parts)
     if (!text || isNoiseTranscript(text)) {
       this.utteranceParts = []
+      this.#setDispatching(false)
       return
     }
     if (this.earlyCommit || this.earlyFollowUp) {
@@ -1046,6 +1157,7 @@ export class LocalLiveProtocol {
         if (rel.kind === 'same' || rel.kind === 'shrink') {
           this.currentPartial = ''
           this.utteranceParts = []
+          this.#setDispatching(false)
           return
         }
         this.#acceptEarlyFinal(rel)
@@ -1096,15 +1208,13 @@ export class LocalLiveProtocol {
       return
     }
     if (this.speculating) {
-      const spec = this.specGoal
-      if (spec && (goalsMatch(spec, partialText) || partialText.startsWith(spec))) {
-        const grown = partialText.length - spec.length
-        if (spec.startsWith(partialText) || (partialText.startsWith(spec) && grown <= 4)) return
-      }
-      // The partial grew or changed while a speculative call was in flight:
-      // cancel the stale request but keep any previous ready plan as a fallback
-      // in case the final arrives before the refreshed call finishes.
-      this.#abortSpeculative({ preservePlan: true })
+      // Keep this request alive while the same sentence continues. Streaming
+      // ASR changes the partial every 100-160ms; aborting and restarting on
+      // every few extra characters meant a slow vision model never finished
+      // before the user stopped talking. Remember only the newest wording for
+      // one bounded retry if the completed plan does not cover it.
+      this.specRefreshText = partialText
+      return
     }
     if (this.specCount >= 4) return
     this.pendingSpecText = partialText
@@ -1145,6 +1255,7 @@ export class LocalLiveProtocol {
     this.speculating = false
     this.specGoal = ''
     this.pendingSpecText = ''
+    this.specRefreshText = ''
     if (!this.planning && !preservePlan) this.freezeFrames = false
     this.#notifyActivity()
   }
@@ -1193,6 +1304,20 @@ export class LocalLiveProtocol {
       }
       this.#notifyActivity()
       this.#scheduleEarlyCommit()
+      const latest = this.specRefreshText
+      this.specRefreshText = ''
+      const covered = this.specPlan && latest && (
+        goalsMatch(this.specPlan.goal, latest) || isSequenceExtension(this.specPlan.goal, latest) ||
+        latest.startsWith(this.specPlan.goal)
+      )
+      if (!signal.aborted && !covered && latest && this.specCount < 4 &&
+          !this.closed && !this.planning && !this.currentCall && !this.busy && !this.micTesting) {
+        // The wording moved past a ready-but-stale speculative goal. Keep the
+        // useful prefix only if it still matches; otherwise refresh against
+        // the newer wording while the user is still speaking.
+        if (this.specPlan) this.specPlan = null
+        this.#scheduleSpeculative(latest)
+      }
     }
   }
 
@@ -1219,7 +1344,10 @@ export class LocalLiveProtocol {
     this.history = Array.isArray(history) ? history.map((action) => ({ ...action })) : []
     this.steps = Math.max(0, Number(steps) || 0)
     this.staleRetries = 0
+    this.turnActive = true
+    this.dispatching = false
     this.busy = true
+    this.#resetBargeTracking()
     this.#notifyActivity()
 
     // Reuse an already-computed speculative plan if it matches the final goal
@@ -1538,6 +1666,9 @@ export class LocalLiveProtocol {
     this.planning = false
     this.currentCall = null
     this.busy = false
+    this.turnActive = false
+    this.dispatching = false
+    this.#resetBargeTracking()
     this.freezeFrames = false
     this.goal = ''
     this.history = []

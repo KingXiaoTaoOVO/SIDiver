@@ -192,7 +192,9 @@ async function readTarget(plan, task, image, signal) {
     landmarks: task.landmarks,
     label: task.label,
   }
-  const timeoutMs = !unit && task.config.desktop && !task.flow && !task.live && !task.landmarks ? 14000 : 4500
+  const timeoutMs = !unit && task.config.desktop && !task.flow && !task.live && !task.landmarks
+    ? 14000
+    : (task.live?.provider === 'local-live' ? 9000 : 4500)
   const limit = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
   let result
   try {

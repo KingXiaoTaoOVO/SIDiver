@@ -33,6 +33,11 @@ export class SpeechPool {
     return 'idle'
   }
 
+  // True only after the worker confirmed the active stream is ready to decode.
+  get ready() {
+    return this.run?.ready === true
+  }
+
   #sameWorkerConfig({ path, speed = 'normal', pack = DEFAULT_SPEECH_PACK, hotwords = '' }) {
     const cleanHotwords = getSpeechPack(pack).supportsHotwords ? normalizeSpeechHotwords(hotwords) : ''
     return this.path === path && this.speed === speed && this.pack === pack && this.hotwords === cleanHotwords
@@ -82,6 +87,7 @@ export class SpeechPool {
       if (data.ready) {
         this.warmed = true
         this.warming = false
+        run.ready = true
         for (const waiter of this.warmWaiters.splice(0)) waiter.onWarm?.()
         const ready = run.onReady
         run.onReady = null
@@ -162,7 +168,7 @@ export class SpeechPool {
     const generation = (this.generation = (this.generation + 1) >>> 0 || 1)
     this.language = language
     const cleanHotwords = getSpeechPack(pack).supportsHotwords ? normalizeSpeechHotwords(hotwords) : ''
-    this.run = { generation, onText, onUnrecognized, onReady, onError, lookahead, pack, language, hotwords: cleanHotwords }
+    this.run = { generation, onText, onUnrecognized, onReady, onError, lookahead, pack, language, hotwords: cleanHotwords, ready: false }
     try {
       if (!this.worker) this.spawnWorker(path, speed, pack, language, cleanHotwords)
       Atomics.store(this.active, 0, generation)
