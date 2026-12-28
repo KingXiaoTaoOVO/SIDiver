@@ -162,6 +162,9 @@ function isSequenceExtension(base, next) {
   return /^(?:然后|接着|随后|之后|并且|再(?:去|把|帮我|点击|打开|输入|确认|保存|关闭)?|and then\b|then\b|after that\b|finally\b)/i.test(tail)
 }
 
+const CLAUSE_TAIL_START_RE = /^(?:然后|接着|随后|之后|并且|再(?![见])(?:去|把|帮我|点击|打开|输入|确认|保存|关闭)?|and then\b|then\b|after that\b|finally\b)/i
+const CLAUSE_TAIL_FIND_RE = /然后|接着|随后|之后|并且|再(?![见])|and then\b|then\b|after that\b|finally\b/i
+
 export class LocalLiveSocket {
   constructor(_url, _options = {}) {
     this.readyState = 0
@@ -592,16 +595,34 @@ export class LocalLiveProtocol {
     const commit = this.earlyCommit
     const follow = this.earlyFollowUp
     if (!commit && !follow) return null
-    const base = commit?.latest || commit?.goal || follow?.latest || follow?.goal || ''
+    const base = commit?.goal || follow?.goal || ''
+    const current = commit?.latest || follow?.latest || base
     const kb = normalizeGoalKey(base)
+    const kc = normalizeGoalKey(current)
     const ki = normalizeGoalKey(text)
     if (!kb || !ki) return null
-    if (ki === kb) return { kind: 'same', combined: base }
+    if (ki === kc || ki === kb) return { kind: 'same', combined: current }
+    if (kc.startsWith(ki) && ki.length >= 2) return { kind: 'shrink', combined: current }
+    if (ki.startsWith(kc)) return { kind: 'extend', combined: cleanTranscript(text) }
     if (ki.startsWith(kb)) return { kind: 'extend', combined: cleanTranscript(text) }
-    if (kb.startsWith(ki) && ki.length >= Math.max(2, kb.length - 2)) return { kind: 'shrink', combined: base }
+    if (kb.startsWith(ki) && ki.length >= Math.max(2, kb.length - 2)) return { kind: 'shrink', combined: current }
     const trimmed = cleanTranscript(text).trim()
-    if (/^(?:然后|接着|随后|之后|并且|再(?![见])(?:去|把|帮我|点击|打开|输入|确认|保存|关闭)?|and then\b|then\b|after that\b|finally\b)/i.test(trimmed)) {
-      return { kind: 'tail', combined: joinUtteranceParts([base, trimmed]) }
+    if (CLAUSE_TAIL_START_RE.test(trimmed)) {
+      if (kc.endsWith(ki)) return { kind: 'same', combined: current }
+      // Build the compound clause without duplicating a tail that is already
+      // present after a growing prefix (e.g. "点击保存按钮" + "然后确认").
+      const rawBase = cleanTranscript(base)
+      const rawCurrent = cleanTranscript(current)
+      let stem = rawCurrent
+      if (rawCurrent.startsWith(rawBase)) {
+        const suffix = rawCurrent.slice(rawBase.length)
+        const tail = suffix.match(CLAUSE_TAIL_FIND_RE)
+        const tailKey = tail ? normalizeGoalKey(tail[0]) : ''
+        if (tail && tailKey && (ki.startsWith(tailKey) || tailKey.startsWith(ki))) {
+          stem = rawCurrent.slice(0, rawBase.length + tail.index)
+        }
+      }
+      return { kind: 'tail', combined: joinUtteranceParts([stem, trimmed]) }
     }
     if (strongOnly) return null
     // ASR sometimes revises a character in the same sentence after the early
@@ -635,10 +656,18 @@ export class LocalLiveProtocol {
     }
   }
 
+  #isPureEarlyGrowth(goal, combined) {
+    const kg = normalizeGoalKey(goal)
+    const kc = normalizeGoalKey(combined)
+    if (!kg || kc.length <= kg.length || !kc.startsWith(kg)) return false
+    return !CLAUSE_TAIL_FIND_RE.test(cleanTranscript(combined).slice(cleanTranscript(goal).length))
+  }
+
   #acceptEarlyFinal(rel) {
     const commit = this.earlyCommit
     const follow = this.earlyFollowUp
     const combined = rel.combined
+    const pureGrowth = Boolean(combined && this.#isPureEarlyGrowth(commit?.goal || follow?.goal, combined))
     this.currentPartial = ''
     clearTimeout(this.partialIdleTimer)
     this.partialIdleTimer = null
@@ -650,13 +679,18 @@ export class LocalLiveProtocol {
     this.utteranceParts = []
     if (commit) {
       commit.latest = combined
-      commit.finalExtended = true
+      if (!pureGrowth) commit.finalExtended = true
       if (this.currentCall || this.planning || this.busy) this.goal = combined
       this.#pushTranscript(combined, true)
       return
     }
     if (follow) {
       follow.latest = combined
+      this.#pushTranscript(combined, true)
+      // The final only completed a longer label for the same already-executed
+      // step ("点击保存" -> "点击保存按钮"). Keep the follow window open for a
+      // possible next clause, but never dispatch the same step a second time.
+      if (pureGrowth) return
       const history = follow.history.slice()
       this.earlyFollowUp = null
       this.#pushTranscript(combined, true)
@@ -1393,7 +1427,8 @@ export class LocalLiveProtocol {
           // executing. Continue immediately with the full goal and the
           // already-executed action history instead of waiting for another
           // final transcript that will never arrive.
-          if (early.finalExtended && normalizeGoalKey(early.latest) !== normalizeGoalKey(early.goal)) {
+          if (early.finalExtended && normalizeGoalKey(early.latest) !== normalizeGoalKey(early.goal) &&
+            !this.#isPureEarlyGrowth(early.goal, early.latest)) {
             this.earlyCommit = null
             this.earlyFollowUp = null
             this.#handleUtterance(early.latest, { history, steps: history.length })

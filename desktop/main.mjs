@@ -2769,7 +2769,7 @@ async function startLive(options = {}) {
         speculative: true,
         speculativeExec: true,
         speculativeDelayMs: 70,
-        speculativeExecStableMs: 200,
+        speculativeExecStableMs: 360,
         finalCoalesceMs: 20,
         onStopCommand: () => {
           if (session.task) session.stop(undefined, 'voice-stop')

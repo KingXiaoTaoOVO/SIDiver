@@ -250,6 +250,51 @@ test('Local Live absorbs a spoken continuation during early execution and plans 
   await waitFor(() => protocol.working === false)
 })
 
+test('Local Live grows an early label without replaying the action and still runs the next clause', async (t) => {
+  const plans = []
+  const entries = []
+  const { live, fake, protocol } = await connect(t, {
+    extra: {
+      speculative: true,
+      speculativeExec: true,
+      speculativeDelayMs: 10,
+      speculativeExecStableMs: 25,
+      finalCoalesceMs: 10,
+    },
+    plan: async (task) => {
+      plans.push(task)
+      if (plans.length === 1) return [{ name: 'click', x: 10, y: 20 }, { name: 'done', text: '已点击保存' }]
+      return [{ name: 'click', x: 30, y: 40 }, { name: 'done', text: '已确认' }]
+    },
+    handlers: {
+      onProposeActions: async (entry) => {
+        entries.push(entry)
+        return { status: 'executed', executed: true, executedActions: entry.actions }
+      },
+    },
+  })
+  live.setMicActive(true)
+  protocol.pushPcm(sine(320))
+  fake.emit('点击保存', false)
+  await waitFor(() => entries.length === 1)
+  fake.emit('点击保存按', false)
+  fake.emit('点击保存按钮', false)
+  fake.emit('点击保存按钮', true)
+  await tick(100)
+  assert.equal(entries.length, 1, 'a longer label must not replay the already executed click')
+  assert.equal(plans.length, 1)
+  fake.emit('然后', false)
+  fake.emit('然后确认', false)
+  fake.emit('然后确认', true)
+  protocol.pushPcm(new Float32Array(16000 * 0.4))
+  await waitFor(() => plans.length === 2)
+  assert.equal(plans[1].goal, '点击保存按钮然后确认')
+  assert.equal(plans[1].history.length, 1)
+  assert.equal(plans[1].history[0].name, 'click')
+  await waitFor(() => entries.length === 2)
+  assert.deepEqual(entries[1].actions[0], { name: 'click', x: 30, y: 40 })
+})
+
 test('Local Live executes the first clause of a ready prefix plan and plans the rest with history', async (t) => {
   const plans = []
   const entries = []
