@@ -2,6 +2,11 @@
 
 SIDiver 是面向 Windows 的本地优先桌面 AI 副驾驶。它以 **Valen-Team/open-skydive**（Apache-2.0，v0.6.5）为稳定底座，吸收 **MiniSkydive** 的跨会话电脑记忆思路与 **Freefall** 的隐私最小化原则，融合 **ybouane/liquidglass** 的液态玻璃渲染、**saadkamal/opensky** 的多语言快捷指令，以及 **ThinkFlowLab/openSkydive**、**UllrAI/OpenSkydive** 的单色克制设计语言，并把界面、安装包和运行身份统一为 SIDiver。
 
+## 1.9.11 执行选项去底色与黑白极简微调
+
+- **移除执行模式浅蓝底槽**：`.launchModes` 旧版 `#eef3fa` 整条浅蓝背景、4px 内边距与 12px 外圆角已删除，改为全透明无轨道布局；单脑/双脑按钮继续保留已选黑底白字与未选白底细描边，与周围白色卡片、细发丝边框和黑白高对比整体统一。
+- **验证**：真实样式计算确认容器背景为 `rgba(0, 0, 0, 0)`、`padding: 0`、`border-radius: 0`；Playwright 截图验收通过，全量单元测试 1957 项保持 0 失败。
+
 ## 1.9.10 透明背景鼠标箭头品牌图标
 
 - **去除圆形底色徽章**：`assets/icon.svg` 重绘为透明背景的黑色鼠标箭头，白色细描边保证在深色任务栏与暗色壁纸上依旧清晰，全面贴近 OpenAI Skydive 的灵动指针气质；同步重新生成 `assets/icon.png`、`assets/icon.ico`、`assets/icon.icns`（`tools/icons.mjs` 现已直接产出 ICNS）。
