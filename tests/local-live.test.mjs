@@ -156,6 +156,64 @@ test('Local Live recognizes streamed speech on-device, streams frames, and execu
   assert.equal(live.status().provider, 'local')
 })
 
+test('Local Live freezes frame binding during a slow plan and refreshes after execution', async (t) => {
+  let release
+  let allowFreshAfterAction = false
+  const plans = []
+  const entries = []
+  const texts = []
+  const { live, fake, protocol } = await connect(t, {
+    plan: async (task) => {
+      plans.push(task)
+      if (plans.length === 1) {
+        return await new Promise((resolve) => {
+          release = () => resolve([{ name: 'click', x: 400, y: 500 }])
+        })
+      }
+      return [{ name: 'done', text: '完成' }]
+    },
+    handlers: {
+      onProposeActions: async (entry) => {
+        entries.push(entry)
+        allowFreshAfterAction = true
+        return { status: 'executed', executed: true, executedActions: entry.actions }
+      },
+      onTranscript: (entry) => {
+        if (entry.role === 'model') texts.push(entry.text)
+      },
+    },
+  })
+  live.handlers.onFreshFrame = () => {
+    live.sendFrame(allowFreshAfterAction ? SAMPLE_JPEG_2 : SAMPLE_JPEG, { force: true })
+  }
+  live.setMicActive(true)
+  live.setScreenSharing(true)
+  live.sendFrame(SAMPLE_JPEG, { force: true })
+  const boundFrameId = live.frameContext.frameId
+  fake.emit('点击保存', true)
+  await waitFor(() => plans.length === 1)
+
+  // The screen keeps updating while the vision model is still planning.
+  // Those updates must not rotate frameContext away from the frozen plan frame.
+  assert.equal(live.sendFrame(SAMPLE_JPEG_2, { force: true }), null)
+  assert.equal(live.frameContext.frameId, boundFrameId)
+  assert.equal(protocol.acceptsFrame(), false)
+
+  release()
+  await waitFor(() => entries.length === 1)
+  assert.equal(entries[0].frameContext.frameId, boundFrameId)
+  assert.deepEqual(entries[0].actions, [{ name: 'click', x: 400, y: 500 }])
+
+  // Only after the action outcome does the loop unfreeze and accept the
+  // post-action screenshot for the next planning round.
+  await waitFor(() => plans.length === 2)
+  assert.equal(plans[0].image, SAMPLE_JPEG)
+  assert.equal(plans[1].image, SAMPLE_JPEG_2)
+  assert.notEqual(plans[1].frameId, boundFrameId)
+  await waitFor(() => texts.includes('完成'))
+  assert.equal(protocol.acceptsFrame(), true)
+})
+
 test('Local Live aborts in-flight planning on barge-in, uses a fresh frame, and suppresses TTS echo', async (t) => {
   let release
   const started = []

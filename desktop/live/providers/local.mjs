@@ -144,6 +144,11 @@ export class LocalLiveProtocol {
     this.taskEpoch = 0
     this.runController = null
     this.planning = false
+    // Keep the LiveSession frameContext frozen while the request-based planner
+    // works on one specific tagged frame. Otherwise a continuously updating
+    // screen would rotate frameId during a multi-second vision call and make
+    // every planned click fail frame binding before it reaches the executor.
+    this.freezeFrames = false
     this.currentCall = null
     this.goal = ''
     this.history = []
@@ -193,7 +198,7 @@ export class LocalLiveProtocol {
   clearPaused() {}
 
   acceptsFrame() {
-    return true
+    return !this.freezeFrames
   }
 
   interrupt() {
@@ -201,6 +206,7 @@ export class LocalLiveProtocol {
     this.runController?.abort()
     this.runController = null
     this.planning = false
+    this.freezeFrames = false
     this.currentCall = null
     this.busy = false
     this.goal = ''
@@ -218,6 +224,7 @@ export class LocalLiveProtocol {
     this.runController?.abort()
     this.runController = null
     this.planning = false
+    this.freezeFrames = false
     this.currentCall = null
     this.busy = false
     try {
@@ -359,6 +366,7 @@ export class LocalLiveProtocol {
     const signal = controller.signal
     this.planning = true
     this.busy = true
+    this.freezeFrames = false
     try {
       const frame = await this.#waitForFrame(epoch, signal, freshAfter)
       if (signal.aborted || this.closed || epoch !== this.taskEpoch) return
@@ -368,6 +376,10 @@ export class LocalLiveProtocol {
         await this.#respond(epoch, '画面暂时不可用，请重新开启画面共享后再试。')
         return
       }
+      // Pin this exact tagged frame for the duration of the vision request and
+      // tool dispatch; only unfreeze after execution when the next fresh frame
+      // is needed.
+      this.freezeFrames = true
       let actions
       try {
         actions = await this.plan({
@@ -450,6 +462,7 @@ export class LocalLiveProtocol {
     if (!call || call.epoch !== epoch || this.closed || epoch !== this.taskEpoch) return
     this.currentCall = null
     this.busy = false
+    this.freezeFrames = false
     const response = result?.response && typeof result.response === 'object' ? result.response : {}
     if (response.status === 'executed' && response.executed) {
       // formatToolOutcome only carries action names back over the protocol
@@ -495,6 +508,7 @@ export class LocalLiveProtocol {
     this.planning = false
     this.currentCall = null
     this.busy = false
+    this.freezeFrames = false
     this.goal = ''
     this.history = []
     this.steps = 0

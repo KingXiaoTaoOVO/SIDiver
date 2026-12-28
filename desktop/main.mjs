@@ -2746,7 +2746,11 @@ async function startLive(options = {}) {
       }),
       model: 'offline-asr + ' + vision.model,
       frameIntervalMs,
-      maxFrameAgeMs: 5000,
+      // The request/response planner can take several seconds on a frozen
+      // planning frame. submitLiveProposal still captures and verifies a fresh
+      // screenshot + target stability before any desktop input, so keep the
+      // frozen frame valid long enough for slow vision models.
+      maxFrameAgeMs: 20000,
       tagFrame: (frame, id) => tagLiveFrame(electron.nativeImage, frame, id, tagOptions),
       Socket: LocalLiveSocket,
     }
