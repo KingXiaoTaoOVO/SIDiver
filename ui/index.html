@@ -634,9 +634,10 @@
             </select></div>
           <div class="setting"><label for="liveMicEndpoint">句尾停顿判定</label>
             <select id="liveMicEndpoint" autocomplete="off">
-              <option value="240">240 ms（极快）</option>
-              <option value="380" selected>380 ms（推荐）</option>
-              <option value="500">500 ms（稳妥）</option>
+              <option value="180">180 ms（极速）</option>
+              <option value="260" selected>260 ms（快速 · 推荐）</option>
+              <option value="380">380 ms（标准）</option>
+              <option value="520">520 ms（稳妥）</option>
               <option value="700">700 ms（长句）</option>
             </select></div>
           <div class="liveMicTestRow">
@@ -1036,12 +1037,16 @@
             </g>
           </svg>
         </span>
+        <span class="islandSpinner" aria-hidden="true"></span>
         <i data-icon="logo"></i>
       </span>
       <div class="islandPill">
-        <span class="islandCopy">
-          <span class="islandWave" aria-hidden="true"><b></b><b></b><b></b></span>
-          <strong id="voiceIslandTitle">正在聆听</strong>
+        <span class="islandText">
+          <span class="islandCopy">
+            <span class="islandWave" aria-hidden="true"><b></b><b></b><b></b></span>
+            <strong id="voiceIslandTitle">正在聆听</strong>
+          </span>
+          <span id="voiceIslandCaption" class="islandCaption" hidden></span>
         </span>
         <button id="voiceIslandStop" type="button" title="停止语音" aria-label="停止语音"><i data-icon="stop"></i></button>
       </div>

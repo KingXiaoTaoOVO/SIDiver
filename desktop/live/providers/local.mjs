@@ -200,10 +200,10 @@ export class LocalLiveProtocol {
     asrPool,
     onStopCommand,
     speculative,
-    speculativeDelayMs = 220,
-    finalCoalesceMs = 120,
+    speculativeDelayMs = 110,
+    finalCoalesceMs = 45,
     repairPauseMs = 1200,
-    continuationMs = 460,
+    continuationMs = 420,
   } = {}) {
     const externalAsr = speech && typeof speech.push === 'function' ? speech : null
     if (!externalAsr && !speech?.dir) throw Error('本地实时语音缺少离线语音包')
@@ -250,6 +250,10 @@ export class LocalLiveProtocol {
     this.ttsController = null
     this.specController = null
     this.planning = false
+    this.speculating = false
+    this.specGoal = ''
+    this.pendingSpecText = ''
+    this.specHoldTimer = null
     this.freezeFrames = false
     this.currentCall = null
     this.goal = ''
@@ -279,7 +283,19 @@ export class LocalLiveProtocol {
   }
 
   get partialIdleMs() {
-    return Math.max(this.micPrefs.endpointMs + 520, 900)
+    return Math.max(this.micPrefs.endpointMs + 340, 620)
+  }
+
+  // The UI uses this to switch between distinct listening, working and
+  // speaking island states without exposing planning internals.
+  get working() {
+    return Boolean(this.busy || this.planning || this.currentCall || this.speculating)
+  }
+
+  #notifyActivity() {
+    try {
+      this.live?.notifyActivity?.()
+    } catch {}
   }
 
   validateBatch(actions) {
@@ -395,6 +411,7 @@ export class LocalLiveProtocol {
     this.history = []
     this.steps = 0
     this.staleRetries = 0
+    this.#notifyActivity()
   }
 
   dispose() {
@@ -627,14 +644,14 @@ export class LocalLiveProtocol {
           if (this.currentPartial !== partialAt) return
           if (this.vad.speechActive) return
           if (!partialAt && !this.utteranceParts.length) return
-          this.#scheduleDispatch(Math.max(120, this.finalCoalesceMs), { includePartial: true })
+          this.#scheduleDispatch(Math.max(12, this.finalCoalesceMs), { includePartial: true })
         })
         .catch(() => {})
       return
     }
     if (this.vad.speechActive) return
     const hasPendingSegments = this.utteranceParts.length > 0
-    this.#scheduleDispatch(hasPendingSegments ? this.finalCoalesceMs : Math.max(220, this.finalCoalesceMs + 80), { includePartial: true })
+    this.#scheduleDispatch(hasPendingSegments ? this.finalCoalesceMs : Math.max(90, this.finalCoalesceMs + 25), { includePartial: true })
   }
 
   #clearUtteranceTimers() {
@@ -701,37 +718,87 @@ export class LocalLiveProtocol {
   }
 
   #scheduleSpeculative(partialText) {
-    clearTimeout(this.specTimer)
-    this.specTimer = null
     if (!this.speculative || !partialText || partialText.length < 2) return
     if (isNoiseTranscript(partialText) || unfinished(partialText) || amendSpeech(partialText).pending) return
     if (this.planning || this.currentCall || this.micTesting || this.closed) return
+    // A ready plan already covers a short suffix of growth: keep its pinned
+    // frame alive and reuse it instead of racing another vision request.
+    const ready = this.specPlan
+    if (ready?.goal && partialText.startsWith(ready.goal)) {
+      const grown = partialText.length - ready.goal.length
+      if (grown >= 0 && grown < 3) {
+        this.#holdSpecFrame()
+        return
+      }
+    }
+    if (this.speculating) {
+      const spec = this.specGoal
+      if (spec && (goalsMatch(spec, partialText) || partialText.startsWith(spec) || spec.startsWith(partialText))) {
+        const grown = partialText.length - spec.length
+        if (spec.startsWith(partialText) || (partialText.startsWith(spec) && grown <= 2)) return
+      }
+      // The partial grew or changed while a speculative call was in flight:
+      // cancel the stale request but keep any previous ready plan as a fallback
+      // in case the final arrives before the refreshed call finishes.
+      this.#abortSpeculative({ preservePlan: true })
+    }
+    if (this.specCount >= 3) return
+    this.pendingSpecText = partialText
+    if (this.specTimer) return
+    // Do not reset this timer on every incoming partial. Streaming ASR emits a
+    // new partial every 100-160ms; resetting would starve speculative planning
+    // until the user stops talking. Fire once shortly after the first partial
+    // and always plan the newest accumulated wording available at that time.
     this.specTimer = setTimeout(() => {
       this.specTimer = null
-      void this.#startSpeculative(partialText)
+      const text = this.pendingSpecText
+      this.pendingSpecText = ''
+      void this.#startSpeculative(text)
     }, this.speculativeDelayMs)
     this.specTimer.unref?.()
   }
 
-  #abortSpeculative() {
+  #holdSpecFrame(ms = 2600) {
+    clearTimeout(this.specHoldTimer)
+    this.specHoldTimer = setTimeout(() => {
+      this.specHoldTimer = null
+      if (!this.planning && !this.currentCall) {
+        this.freezeFrames = false
+        this.#notifyActivity()
+      }
+    }, ms)
+    this.specHoldTimer.unref?.()
+  }
+
+  #abortSpeculative({ preservePlan = false } = {}) {
     clearTimeout(this.specTimer)
     this.specTimer = null
+    clearTimeout(this.specHoldTimer)
+    this.specHoldTimer = null
     this.specController?.abort()
     this.specController = null
-    this.specPlan = null
-    if (!this.planning) this.freezeFrames = false
+    if (!preservePlan) this.specPlan = null
+    this.speculating = false
+    this.specGoal = ''
+    this.pendingSpecText = ''
+    if (!this.planning && !preservePlan) this.freezeFrames = false
+    this.#notifyActivity()
   }
 
   async #startSpeculative(text) {
-    if (this.closed || !this.live?.ready || !this.live.screenSharing) return
+    if (this.closed || !this.live?.ready || !this.live.screenSharing || !text) return
     if (this.planning || this.currentCall || this.micTesting || this.busy) return
-    if (this.specCount >= 2) return
+    if (this.specCount >= 3) return
     const frame = this.#frame()
     if (!frame) return
     this.specCount += 1
+    this.speculating = true
+    this.specGoal = text
+    this.#notifyActivity()
     const controller = (this.specController = new AbortController())
     const signal = controller.signal
     this.freezeFrames = true
+    let produced = false
     try {
       const actions = await this.plan({
         goal: text,
@@ -745,12 +812,22 @@ export class LocalLiveProtocol {
       if (signal.aborted || this.closed || this.micTesting) return
       if (Array.isArray(actions) && actions.length) {
         this.specPlan = { key: normalizeGoalKey(text), goal: text, actions, frameId: frame.frameId, at: Date.now() }
+        produced = true
       }
     } catch {
       // Speculative failures are silent; committed turn will plan normally.
     } finally {
       if (this.specController === controller) this.specController = null
-      if (!this.planning) this.freezeFrames = false
+      this.speculating = false
+      if (!this.closed && this.specPlan) {
+        // Hold the tagged frame through the remaining utterance so final speech
+        // reuses this exact plan instead of paying a second vision round-trip.
+        // A short safety timer unfreezes the screen if no command follows.
+        this.#holdSpecFrame()
+      } else if (!this.planning) {
+        this.freezeFrames = false
+      }
+      this.#notifyActivity()
     }
   }
 
@@ -777,6 +854,7 @@ export class LocalLiveProtocol {
     this.steps = 0
     this.staleRetries = 0
     this.busy = true
+    this.#notifyActivity()
 
     // Reuse an already-computed speculative plan if it matches the final goal
     // and its exact frame is still the current bound frame.
@@ -881,6 +959,7 @@ export class LocalLiveProtocol {
       frameId: frame.frameId,
     }
     this.planning = false
+    this.#notifyActivity()
     this.#deliver({
       toolCall: {
         functionCalls: [
@@ -904,6 +983,7 @@ export class LocalLiveProtocol {
     this.planning = true
     this.busy = true
     this.freezeFrames = false
+    this.#notifyActivity()
     try {
       const frame = await this.#waitForFrame(epoch, signal, freshAfter)
       if (signal.aborted || this.closed || epoch !== this.taskEpoch) return
@@ -981,6 +1061,7 @@ export class LocalLiveProtocol {
     this.currentCall = null
     this.busy = false
     this.freezeFrames = false
+    this.#notifyActivity()
     const response = result?.response && typeof result.response === 'object' ? result.response : {}
     if (response.status === 'executed' && response.executed) {
       // formatToolOutcome only carries action names back over the protocol
@@ -1040,6 +1121,7 @@ export class LocalLiveProtocol {
     this.history = []
     this.steps = 0
     this.staleRetries = 0
+    this.#notifyActivity()
     const text = speechNormalize(rawText).slice(0, 220)
     if (text) {
       this.#deliver({ serverContent: { outputTranscription: { text } } })

@@ -128,6 +128,43 @@ test('Local Live merges a clause final across a short natural pause', async (t) 
   assert.match(plans[0].goal, /点击保存按钮.*然后确认/)
 })
 
+test('Local Live starts speculative planning during partial speech and reuses it on final', async (t) => {
+  const plans = []
+  const entries = []
+  const states = []
+  const { live, fake, protocol } = await connect(t, {
+    extra: { speculative: true, speculativeDelayMs: 45, finalCoalesceMs: 15 },
+    plan: async (task) => {
+      plans.push(task)
+      return [{ name: 'click', x: 10, y: 20 }, { name: 'done', text: '已点击保存' }]
+    },
+    handlers: {
+      onState: (state) => states.push(state),
+      onProposeActions: async (entry) => {
+        entries.push(entry)
+        return { status: 'executed', executed: true, executedActions: entry.actions }
+      },
+    },
+  })
+  live.setMicActive(true)
+  protocol.pushPcm(sine(240))
+  fake.emit('点击保存', false)
+  await tick(25)
+  fake.emit('点击保存按钮', false)
+  await waitFor(() => plans.length === 1)
+  assert.equal(plans[0].goal, '点击保存按钮', 'streaming partials must not starve speculative planning')
+  assert.equal(plans[0].speculative, true)
+  assert.equal(plans[0].rounds, 1)
+  assert(states.some((state) => state.working === true), 'working state must be reported to the HUD during planning')
+  await tick(15)
+  fake.emit('点击保存按钮', true)
+  protocol.pushPcm(new Float32Array(16000 * 0.5))
+  await waitFor(() => entries.length === 1)
+  assert.equal(plans.length, 1, 'final must reuse the pinned speculative plan without another vision call')
+  assert.equal(entries[0].actions[0].name, 'click')
+  await waitFor(() => states.at(-1)?.working === false)
+})
+
 test('Local Live mic testing reports transcripts without planning or executing actions', async (t) => {
   const plans = []
   const micTests = []

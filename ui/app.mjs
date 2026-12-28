@@ -126,7 +126,7 @@ function saveMicDeviceId(id) {
 const LIVE_MIC_PREFS_KEY = 'liveMicPrefs'
 const LIVE_MIC_DEFAULTS = Object.freeze({
   sensitivity: 'normal',
-  endpointMs: 380,
+  endpointMs: 260,
   bargeIn: true,
   echoCancellation: true,
   noiseSuppression: true,
@@ -140,9 +140,16 @@ function readLiveMicPrefs() {
   } catch {
     saved = {}
   }
+  const endpoint = Number(saved.endpointMs)
+  const legacyFast =
+    saved.prefsVersion !== 2 && endpoint === 380
   return {
     sensitivity: ['high', 'normal', 'low'].includes(saved.sensitivity) ? saved.sensitivity : LIVE_MIC_DEFAULTS.sensitivity,
-    endpointMs: [240, 380, 500, 700].includes(Number(saved.endpointMs)) ? Number(saved.endpointMs) : LIVE_MIC_DEFAULTS.endpointMs,
+    endpointMs: legacyFast
+      ? 260
+      : [180, 260, 380, 520, 700].includes(endpoint)
+        ? endpoint
+        : LIVE_MIC_DEFAULTS.endpointMs,
     bargeIn: saved.bargeIn !== false,
     echoCancellation: saved.echoCancellation !== false,
     noiseSuppression: saved.noiseSuppression !== false,
@@ -152,7 +159,7 @@ function readLiveMicPrefs() {
 }
 function saveLiveMicPrefs() {
   try {
-    localStorage.setItem(LIVE_MIC_PREFS_KEY, JSON.stringify(liveMicPrefs))
+    localStorage.setItem(LIVE_MIC_PREFS_KEY, JSON.stringify({ ...liveMicPrefs, prefsVersion: 2 }))
   } catch {}
 }
 function syncLiveMicControls() {
@@ -294,7 +301,8 @@ let acting,
   mossVlConfig = { endpoint: 'ws://127.0.0.1:8000/v1/realtime', fps: 1, prompt: '' },
   mossVlCaptureError = '',
   updateState = null,
-  liveState = { provider: null, state: 'disconnected', ready: false, screenSharing: false, speaking: false, micActive: false, paused: null },
+  liveState = { provider: null, state: 'disconnected', ready: false, screenSharing: false, speaking: false, working: false, micActive: false, paused: null },
+  liveCaptionText = '',
   liveRevision = null,
   liveChoicePending = false,
   liveProviderChoice = '',
@@ -496,6 +504,57 @@ async function call(op, data) {
   }
 }
 
+function refreshVoiceIsland() {
+  const island = $('voiceIsland')
+  if (!island) return
+  const manualOn = Boolean(micOn || pttState !== 'idle' || globalPttState !== 'idle')
+  const liveOn = Boolean(
+    native &&
+      liveState.ready &&
+      (liveState.micActive || liveState.speaking || liveState.working) &&
+      (cfg.desktop || $('launch').hidden),
+  )
+  const islandOn = native && (manualOn || liveOn) && (cfg.desktop || $('launch').hidden)
+  if (island.hidden === islandOn) island.hidden = !islandOn
+  document.body.classList.toggle('voice-live', islandOn)
+  const preparing = (micOn && !voiceReady) || pttState === 'arming' || globalPttState === 'starting'
+  const processing = pttState === 'committing' || globalPttState === 'committing'
+  let state = 'listening'
+  if (liveOn) {
+    if (liveState.speaking === true) state = 'speaking'
+    else if (liveState.working === true) state = 'working'
+    else state = 'listening'
+  } else if (preparing) {
+    state = 'preparing'
+  } else if (processing) {
+    state = 'processing'
+  }
+  island.dataset.state = state
+  island.dataset.live = String(liveOn)
+  const label =
+    state === 'speaking'
+      ? pick('Speaking…', '正在播报…', 'Hablando…')
+      : state === 'working'
+        ? pick('Working…', '正在执行…', 'Trabajando…')
+        : state === 'preparing'
+          ? pick('Preparing voice…', '正在准备语音…', 'Preparando voz…')
+          : state === 'processing'
+            ? pick('Processing voice…', '正在处理语音…', 'Procesando voz…')
+            : pick('Listening…', '正在聆听…', 'Escuchando…')
+  island.setAttribute('aria-label', label.replace(/[…\s.]+$/u, ''))
+  const islandTitle = $('voiceIslandTitle')
+  if (islandTitle) islandTitle.textContent = label
+  const caption = $('voiceIslandCaption')
+  if (caption) {
+    const text = String(liveCaptionText || '').replace(/\s+/g, ' ').trim()
+    const showCaption = Boolean(text && (liveOn || manualOn))
+    caption.hidden = !showCaption
+    caption.textContent = showCaption ? '“' + text + '”' : ''
+    caption.title = showCaption ? text : ''
+    island.dataset.hasCaption = String(showCaption)
+  }
+}
+
 function refresh() {
   const active = ['running', 'thinking', 'paused', 'review'].includes(phase)
   const demo = cfg.mode === 'local' && !cfg.desktop && !cfg.guide
@@ -610,19 +669,7 @@ function refresh() {
     audioPill.dataset.audio = audioKind
     audioPill.textContent = audioText
   }
-  const island = $('voiceIsland')
-  if (island) {
-    const islandOn = native && listeningNow && (cfg.desktop || $('launch').hidden)
-    const preparing = (micOn && !voiceReady) || pttState === 'arming' || globalPttState === 'starting'
-    const processing = pttState === 'committing' || globalPttState === 'committing'
-    if (island.hidden === islandOn) island.hidden = !islandOn
-    document.body.classList.toggle('voice-live', islandOn)
-    island.dataset.state = preparing ? 'preparing' : processing ? 'processing' : 'listening'
-    const islandLabel = t(preparing ? '正在准备语音…' : processing ? '处理语音…' : '正在聆听…').replace(/[…\s.]+$/u, '')
-    island.setAttribute('aria-label', islandLabel)
-    const islandTitle = $('voiceIslandTitle')
-    if (islandTitle) islandTitle.textContent = islandLabel
-  }
+  refreshVoiceIsland()
   if (compactVoice) {
     $('voiceStage').textContent = t('正在规划…')
     $('voiceStage').hidden = !!field.value
@@ -2619,8 +2666,9 @@ function event(op, data) {
     case 'liveState':
       liveState = data
         ? { ...data, paused: sanitizeLivePaused(data.paused) }
-        : { provider: null, state: 'disconnected', ready: false, screenSharing: false, speaking: false, micActive: false, paused: null }
+        : { provider: null, state: 'disconnected', ready: false, screenSharing: false, speaking: false, working: false, micActive: false, paused: null }
       if (!liveState.ready) {
+        liveCaptionText = ''
         blockedAudioTurn = ''
         liveAudio.stop()
         endMic('live')
@@ -2632,6 +2680,7 @@ function event(op, data) {
         blockedAudioTurn = ''
       }
       refreshLive()
+      refreshVoiceIsland()
       break
     case 'liveMicTest':
       if (data?.active === false) {
@@ -2669,13 +2718,19 @@ function event(op, data) {
       liveAudio.stop()
       break
     case 'liveTranscript':
-      if (liveState.ready && data?.text && phase !== 'review' && !isLivePaused()) {
-        const engineName = liveName(data.provider || liveState.provider)
-        const prefix = data.role === 'user' ? pick('Live you · ', '实时语音 · ', 'Live tú · ') : `${engineName} · `
-        $('feedback').hidden = false
-        $('feedback').dataset.phase = phase === 'idle' ? 'done' : phase
-        $('status').textContent = prefix + data.text
+      if (liveState.ready && data?.text) {
         appendLiveTranscriptLog(data.role === 'user' ? 'user' : 'model', data.text)
+        if (data.role === 'user') {
+          liveCaptionText = String(data.text).replace(/\s+/g, ' ').trim().slice(0, 180)
+          refreshVoiceIsland()
+        }
+        if (phase !== 'review' && !isLivePaused()) {
+          const engineName = liveName(data.provider || liveState.provider)
+          const prefix = data.role === 'user' ? pick('Live you · ', '实时语音 · ', 'Live tú · ') : `${engineName} · `
+          $('feedback').hidden = false
+          $('feedback').dataset.phase = phase === 'idle' ? 'done' : phase
+          $('status').textContent = prefix + data.text
+        }
       }
       break
     case 'displays':
@@ -3868,6 +3923,7 @@ function refreshLive() {
   pill.dataset.speaking = String(speaking)
   pill.dataset.paused = String(livePaused)
   renderLivePaused()
+  refreshVoiceIsland()
 }
 
 function isLivePaused() {
@@ -5322,7 +5378,7 @@ if (native) {
   }
   if ($('liveMicEndpoint')) {
     $('liveMicEndpoint').onchange = () => {
-      liveMicPrefs = { ...liveMicPrefs, endpointMs: Number($('liveMicEndpoint').value) || 380 }
+      liveMicPrefs = { ...liveMicPrefs, endpointMs: Number($('liveMicEndpoint').value) || 260 }
       pushLiveMicPrefs()
     }
   }
@@ -6035,9 +6091,27 @@ $('mic').onclick = () => {
   listen()
 }
 if ($('voiceIslandStop')) {
-  $('voiceIslandStop').onclick = () => {
+  $('voiceIslandStop').onclick = async () => {
     if (globalPttState === 'starting' || globalPttState === 'holding') {
       void call('globalPttEvent', { action: 'cancel', pttId: activeGlobalPttId, reason: 'voice-island' }).catch(() => {})
+      return
+    }
+    if (liveState.ready || liveState.state === 'connecting') {
+      if (liveBusy) return
+      liveBusy = true
+      liveAudio.stop()
+      stopLiveMicTest()
+      endMic('live')
+      liveCaptionText = ''
+      refreshLive()
+      try {
+        await call('liveStop')
+      } catch (e) {
+        report(e)
+      } finally {
+        liveBusy = false
+        refreshLive()
+      }
       return
     }
     if (pttController.isActive()) {

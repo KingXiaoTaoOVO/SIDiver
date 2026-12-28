@@ -162,6 +162,7 @@ export class LiveSession {
       micActive: this.micActive,
       screenSharing: this.screenSharing,
       speaking: this.speaking,
+      working: Boolean(this.pendingCalls.size > 0 || this.protocol?.working === true),
       hasFrame: Boolean(this.frameContext?.reliable),
       pendingCalls: this.pendingCalls.size,
       paused: this.screenSharing && !this.pendingCalls.size
@@ -199,6 +200,12 @@ export class LiveSession {
 
   #emitState() {
     this.handlers.onState?.(this.status())
+  }
+
+  // Protocols call this when their planning/executing phase changes so the
+  // voice HUD can switch between listening and working immediately.
+  notifyActivity() {
+    if (!this.closed) this.#emitState()
   }
 
   #advanceTurn() {

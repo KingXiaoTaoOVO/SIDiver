@@ -6,7 +6,7 @@ import { amendSpeech } from '../voice-flow.mjs'
 
 export const DEFAULT_MIC_PREFS = Object.freeze({
   sensitivity: 'normal', // 'high' | 'normal' | 'low'
-  endpointMs: 380,
+  endpointMs: 260,
   bargeIn: true,
   echoCancellation: true,
   noiseSuppression: true,
@@ -15,8 +15,8 @@ export const DEFAULT_MIC_PREFS = Object.freeze({
 })
 
 const SENSITIVITY_PRESETS = {
-  high: { marginDb: 9.5, minRms: 0.0038, startMs: 70, bargeStartMs: 120 },
-  normal: { marginDb: 12, minRms: 0.005, startMs: 90, bargeStartMs: 150 },
+  high: { marginDb: 8.0, minRms: 0.0030, startMs: 55, bargeStartMs: 90 },
+  normal: { marginDb: 10.5, minRms: 0.0042, startMs: 75, bargeStartMs: 120 },
   low: { marginDb: 15.5, minRms: 0.0075, startMs: 130, bargeStartMs: 190 },
 }
 
@@ -26,7 +26,7 @@ export function normalizeMicPrefs(prefs = {}, base = DEFAULT_MIC_PREFS) {
   const sensitivity = Object.hasOwn(SENSITIVITY_PRESETS, merged.sensitivity) ? merged.sensitivity : 'normal'
   return {
     sensitivity,
-    endpointMs: Math.round(Math.max(240, Math.min(900, Number(merged.endpointMs) || base.endpointMs || 380))),
+    endpointMs: Math.round(Math.max(160, Math.min(900, Number(merged.endpointMs) || base.endpointMs || 260))),
     bargeIn: merged.bargeIn !== false,
     echoCancellation: merged.echoCancellation !== false,
     noiseSuppression: merged.noiseSuppression !== false,

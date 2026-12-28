@@ -2,7 +2,7 @@
 // Never expose an interrupted task snapshot, frame contents or proposed action.
 const statusKeys = [
   'state', 'ready', 'sessionId', 'turnId', 'model', 'voice', 'inputMode',
-  'micActive', 'screenSharing', 'speaking', 'hasFrame', 'pendingCalls',
+  'micActive', 'screenSharing', 'speaking', 'working', 'hasFrame', 'pendingCalls',
 ]
 const reasons = new Set([
   'barge_in', 'interrupted', 'interrupted_in_flight', 'unclear_intent',

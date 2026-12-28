@@ -15,7 +15,7 @@ import { createSapiSynthesizer } from '../desktop/live/sapi-tts.mjs'
 test('normalizeMicPrefs clamps endpoint, validates sensitivity and boolean toggles', () => {
   assert.deepEqual(normalizeMicPrefs({ endpointMs: 50, sensitivity: 'weird', bargeIn: false }), {
     sensitivity: 'normal',
-    endpointMs: 240,
+    endpointMs: 160,
     bargeIn: false,
     echoCancellation: true,
     noiseSuppression: true,
