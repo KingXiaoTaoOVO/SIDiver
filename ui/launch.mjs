@@ -2036,7 +2036,10 @@ export function createLaunch({ call, connected, settings, practice, micDevice, g
     $('launchCodex').focus()
   }
   $('launchFallbackTrial').onclick = openTrial
-  $('launchDemo').onclick = $('voiceTry').onclick = $('launchPractice').onclick = (event) => {
+  $('launchDemo').onclick = $('voiceTry').onclick = $('launchPractice').onclick = async (event) => {
+    // Entering the studio must always leave the compact standby panel size,
+    // even if a stale theme rule or keyboard activation reached this handler.
+    if (compact) await call('expand')
     show(false)
     if (caps.macOnboarding) void call('macSurface', 'studio')
     practice(event.currentTarget === $('launchDemo'))

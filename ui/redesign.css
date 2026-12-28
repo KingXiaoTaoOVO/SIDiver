@@ -4610,3 +4610,61 @@ html[data-theme='glass'] [data-mac='intro'] header .windowControls #maximize {
     display: none !important;
   }
 }
+
+/* Standby quick panel: theme layout rules above (flex-centering, display:grid
+   and display:flex !important) must not re-expose the full setup page or make
+   fitLaunchPanel measure a collapsed child. Keep the compact flow in normal
+   document order so every visible control contributes to the panel height. */
+html[data-theme='glass'] body.standby #launch {
+  display: block !important;
+  overflow-y: auto !important;
+  padding: 0 !important;
+}
+html[data-theme='glass'] body.standby .launchPane {
+  display: block !important;
+  flex: none !important;
+  min-height: 0 !important;
+  overflow: visible !important;
+  padding: 0 16px 12px !important;
+}
+html[data-theme='glass'] body.standby .launchContent {
+  display: block !important;
+  width: 100% !important;
+  max-width: none !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+html[data-theme='glass'] body.standby #launchDesktop {
+  width: 100% !important;
+  max-width: none !important;
+  max-height: none !important;
+  height: auto !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: visible !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  animation: none !important;
+}
+html[data-theme='glass'] body.standby #launchArt,
+html[data-theme='glass'] body.standby #launchDesktop h1,
+html[data-theme='glass'] body.standby #launchDesktop > .lead,
+html[data-theme='glass'] body.standby .launchIntents,
+html[data-theme='glass'] body.standby .launchProviders,
+html[data-theme='glass'] body.standby #launchCodexPanel,
+html[data-theme='glass'] body.standby #launchLocalPanel,
+html[data-theme='glass'] body.standby #launchCustomPanel,
+html[data-theme='glass'] body.standby #launchFallbackRow,
+html[data-theme='glass'] body.standby #launchSwitchConnection,
+html[data-theme='glass'] body.standby #launchSummary,
+html[data-theme='glass'] body.standby #launchPermissions,
+html[data-theme='glass'] body.standby #launchPractice,
+html[data-theme='glass'] body.standby #launchOptions,
+html[data-theme='glass'] body.standby #maximize {
+  display: none !important;
+}
