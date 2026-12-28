@@ -104,7 +104,7 @@ function saveVoiceTriggerMode(mode) {
   } catch {}
 }
 function resolveApprovalTier(settings) {
-  if (['always', 'smart', 'turbo'].includes(settings?.askPolicy)) return settings.askPolicy
+  if (['always', 'smart', 'auto', 'turbo'].includes(settings?.askPolicy)) return settings.askPolicy
   if (settings?.turbo === true) return 'turbo'
   if (settings?.autoOrdinary === true) return 'smart'
   return 'always'
@@ -440,7 +440,7 @@ function refresh() {
     policyBadge.textContent = showPolicy
       ? tier === 'turbo'
         ? 'Turbo'
-        : t(tier === 'smart' ? '智能审批' : '逐次确认')
+        : t(tier === 'auto' ? '全自动' : tier === 'smart' ? '智能审批' : '逐次确认')
       : ''
   }
   const audioPill = $('panelAudioState')
@@ -1166,12 +1166,12 @@ function configure(settings) {
   $('panelBrain').hidden = !model || model.textOnly
   $('panelBrain').textContent = t(cfg.brain === 'dual' ? '双脑' : '单脑')
   const canPanelPolicy = cfg.desktop && !!model && !model.textOnly && !cfg.guide
-  const activePolicy = cfg.askPolicy || (cfg.turbo ? 'turbo' : cfg.autoOrdinary ? 'smart' : 'always')
+  const activePolicy = cfg.askPolicy || (cfg.turbo ? 'turbo' : cfg.autoOrdinary ? 'smart' : 'auto')
   $('panelPolicy').hidden = !canPanelPolicy
   if (canPanelPolicy) {
     const canPanelTurbo = cfg.brain !== 'dual' || !!cfg.fastDecision
     $('panelPolicy').querySelector('[value=turbo]').disabled = !canPanelTurbo
-    $('panelPolicy').value = !canPanelTurbo && activePolicy === 'turbo' ? 'smart' : activePolicy
+    $('panelPolicy').value = !canPanelTurbo && activePolicy === 'turbo' ? 'auto' : activePolicy
     $('panelPolicy').dataset.policy = $('panelPolicy').value
     $('panelPolicy').title = askPolicyNote($('panelPolicy').value, { dual: cfg.brain === 'dual' })
     syncPolicyPicker()
@@ -1284,7 +1284,7 @@ function notice() {
   const canDualTurbo = !dual || (mode !== 'valen' && !!caps.fastDecider)
   const turboOption = $('askPolicy').querySelector('[value=turbo]')
   if (turboOption) turboOption.disabled = !canDualTurbo
-  if (!canDualTurbo && $('askPolicy').value === 'turbo') $('askPolicy').value = 'smart'
+  if (!canDualTurbo && $('askPolicy').value === 'turbo') $('askPolicy').value = 'auto'
   const askPolicy = !$('askPolicyBox').hidden ? $('askPolicy').value : 'always'
   const pref = askPolicyPreference()
   $('askPolicyNote').textContent = !$('askPolicyBox').hidden
@@ -5364,7 +5364,7 @@ $('apply').onclick = async () => {
     const brain = $('brainBox').hidden ? 'single' : $('brain').value
     const rawPolicy = !$('askPolicyBox').hidden ? $('askPolicy').value : 'always'
     const canDualTurbo = brain !== 'dual' || (choice !== 'valen' && !!caps.fastDecider)
-    const askPolicy = !canDualTurbo && rawPolicy === 'turbo' ? 'smart' : rawPolicy
+    const askPolicy = !canDualTurbo && rawPolicy === 'turbo' ? 'auto' : rawPolicy
     await call('configure', {
       displayId: selectedDisplayId,
       region,
@@ -5393,7 +5393,7 @@ $('apply').onclick = async () => {
       verifyGoal,
       incremental: !verifyGoal && !$('incrementalBox').hidden && $('incremental').checked,
     })
-    if (!$('askPolicyBox').hidden && (askPolicy === 'always' || askPolicy === 'smart')) {
+    if (!$('askPolicyBox').hidden && (askPolicy === 'always' || askPolicy === 'auto' || askPolicy === 'smart')) {
       saveAskPolicy(askPolicy)
     }
     if (!$('moveTakeoverBox').hidden)
@@ -5677,8 +5677,8 @@ $('panelPolicy').onchange = () => {
   if (!cfg.desktop || cfg.guide) return
   const raw = $('panelPolicy').value
   const canPanelTurbo = cfg.brain !== 'dual' || !!cfg.fastDecision
-  const nextPolicy = !canPanelTurbo && raw === 'turbo' ? 'smart' : raw
-  if (nextPolicy === 'always' || nextPolicy === 'smart') saveAskPolicy(nextPolicy)
+  const nextPolicy = !canPanelTurbo && raw === 'turbo' ? 'auto' : raw
+  if (nextPolicy === 'always' || nextPolicy === 'auto' || nextPolicy === 'smart') saveAskPolicy(nextPolicy)
   call('configure', {
     ...cfg,
     askPolicy: nextPolicy,

@@ -116,7 +116,7 @@ export function executionSettings(options, config, textVerifier = false, fastDec
   const canTurbo = canSmart && (!dual || fastDecision)
   const explicitPolicy = options.askPolicy != null
   const legacyApproval = !explicitPolicy && (options.taskReview === true || options.fastClicks === true)
-  const resolvedPolicy = resolveAskPolicy(options, { canSmart, canTurbo, defaultPolicy: 'smart' })
+  const resolvedPolicy = resolveAskPolicy(options, { canSmart, canTurbo, defaultPolicy: 'auto' })
   const askPolicy = legacyApproval ? null : resolvedPolicy
   const settings = {
     mode: options.mode,

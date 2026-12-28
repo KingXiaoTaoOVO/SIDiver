@@ -336,7 +336,7 @@
             <label for="launchAskPolicy">审批档位</label>
             <select id="launchAskPolicy" autocomplete="off" aria-describedby="launchPolicyHint">
               <option value="always">每次询问</option>
-              <option value="smart">智能审批（推荐）</option>
+              <option value="auto">全自动（推荐）</option>
               <option value="turbo">Turbo（仅本次生效）</option>
             </select>
           </div>
@@ -764,7 +764,7 @@
             <label for="askPolicy">审批档位</label>
             <select id="askPolicy" autocomplete="off" aria-describedby="askPolicyNote">
               <option value="always">每次询问</option>
-              <option value="smart">智能审批（推荐）</option>
+              <option value="auto">全自动（推荐）</option>
               <option value="turbo">Turbo（仅本次生效）</option>
             </select>
           </div>
@@ -942,13 +942,13 @@
         <span id="panelAudioState" class="statusPill audioPill" role="status" aria-live="polite" hidden></span>
         <button id="panelBrain" title="切换执行模式" hidden></button>
         <span class="policyPicker" hidden>
-          <select id="panelPolicy" title="审批档位" aria-label="审批档位" data-policy="smart" hidden tabindex="-1" aria-hidden="true">
+          <select id="panelPolicy" title="审批档位" aria-label="审批档位" data-policy="auto" hidden tabindex="-1" aria-hidden="true">
             <option value="always">每次询问</option>
-            <option value="smart">智能</option>
+            <option value="auto">全自动</option>
             <option value="turbo">Turbo（自动发送）</option>
           </select>
           <button type="button" class="policyTrigger" aria-haspopup="listbox" aria-expanded="false" title="审批档位">
-            <span class="policyLabel">智能</span>
+            <span class="policyLabel">全自动</span>
           </button>
         </span>
         <button id="panelLive" title="实时语音状态" hidden></button>

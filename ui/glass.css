@@ -590,6 +590,11 @@ html[data-theme='glass'] .statusPill[data-policy='smart'] {
   background: rgba(210, 242, 255, 0.66);
 }
 
+html[data-theme='glass'] .statusPill[data-policy='auto'] {
+  color: #0b5a3c;
+  background: rgba(207, 245, 226, 0.68);
+}
+
 html[data-theme='glass'] .statusPill[data-policy='turbo'] {
   color: #7a3e00;
   background: rgba(255, 236, 204, 0.72);

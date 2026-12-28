@@ -241,7 +241,6 @@ const SELECT_HINTS = {
     gemini: { zh: 'Gemini', en: 'Gemini', es: 'Gemini' },
     anthropic: { zh: 'Claude', en: 'Claude', es: 'Claude' },
     openrouter: { zh: '聚合', en: 'Router', es: 'Router' },
-    ofm: { zh: '本机', en: 'Local', es: 'Local' },
     nvidia: { zh: 'NIM', en: 'NIM', es: 'NIM' },
     ollama: { zh: '本机', en: 'Local', es: 'Local' },
     lmstudio: { zh: '本机', en: 'Local', es: 'Local' },
@@ -340,17 +339,20 @@ const SELECT_HINTS = {
   },
   launchAskPolicy: {
     always: { zh: '逐步确认', en: 'Ask each', es: 'Preguntar' },
-    smart: { zh: '推荐', en: 'Recommended', es: 'Recomendado' },
+    auto: { zh: '推荐', en: 'Recommended', es: 'Recomendado' },
+    smart: { zh: '逐项验证', en: 'Verified', es: 'Verificado' },
     turbo: { zh: '自动发送', en: 'Auto send', es: 'Auto' },
   },
   askPolicy: {
     always: { zh: '逐步确认', en: 'Ask each', es: 'Preguntar' },
-    smart: { zh: '推荐', en: 'Recommended', es: 'Recomendado' },
+    auto: { zh: '推荐', en: 'Recommended', es: 'Recomendado' },
+    smart: { zh: '逐项验证', en: 'Verified', es: 'Verificado' },
     turbo: { zh: '自动发送', en: 'Auto send', es: 'Auto' },
   },
   panelPolicy: {
     always: { zh: '逐步确认', en: 'Ask each', es: 'Preguntar' },
-    smart: { zh: '推荐', en: 'Recommended', es: 'Recomendado' },
+    auto: { zh: '推荐', en: 'Recommended', es: 'Recomendado' },
+    smart: { zh: '逐项验证', en: 'Verified', es: 'Verificado' },
     turbo: { zh: '自动发送', en: 'Auto send', es: 'Auto' },
   },
 }

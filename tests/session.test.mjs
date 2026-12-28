@@ -4655,3 +4655,35 @@ test('a stale focus after Enter, click or double-click pauses before typing into
     session.stop()
   }
 })
+
+test('Full Auto executes pointer movement, clicks, typing, dragging and keys in one run without review pauses', async () => {
+  const { session, actions, states } = harness(
+    {
+      focusToken: () => 'winA',
+      focusName: () => 'Notepad',
+      recheck() {},
+      hitTest: () => ({ ok: true, matched: true }),
+      plan(task) {
+        task.observe({ hash: 'h-' + task.rounds })
+        task.recordEvidence({ frame: task.rounds })
+        if (task.rounds > 1) return [done]
+        return [
+          { name: 'move', x: 50, y: 60 },
+          { name: 'click', x: 120, y: 140 },
+          { name: 'type', text: 'hello' },
+          { name: 'drag', x: 10, y: 30, x2: 90, y2: 120 },
+          { name: 'key', key: 'enter' },
+        ]
+      },
+    },
+    { desktop: true, mode: 'vision', brain: 'single', askPolicy: 'auto', countdown: false, quick: false },
+  )
+  const work = session.submit('Open Notepad and type hello')
+  for (let i = 0; i < 80 && session.state.phase !== 'done' && session.state.phase !== 'error'; i++) {
+    await new Promise((r) => setTimeout(r, 10))
+  }
+  await work
+  assert.equal(session.state.phase, 'done')
+  assert.equal(states.some((s) => s.phase === 'review'), false)
+  assert.deepEqual(actions.map((a) => a.name), ['move', 'click', 'type', 'drag', 'key'])
+})

@@ -443,6 +443,7 @@ html[data-theme='glass'] .statusPill {
 }
 
 html[data-theme='glass'] .statusPill[data-policy='smart'],
+html[data-theme='glass'] .statusPill[data-policy='auto'],
 html[data-theme='glass'] .statusPill[data-policy='turbo'] {
   color: var(--ink);
   background: rgba(11, 11, 12, 0.06);

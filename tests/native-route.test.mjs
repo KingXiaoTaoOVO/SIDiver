@@ -492,12 +492,12 @@ test('Responses slots receive screenshot dimensions and high-detail input images
   }
 })
 
-test('executionSettings unifies askPolicy (smart default, always/turbo explicit, legacy migration) and disables conflicting flags', () => {
+test('executionSettings unifies askPolicy (Full Auto default, always/smart/turbo explicit, legacy migration) and disables conflicting flags', () => {
   const visionCfg = loadConfig('/missing', { OPENAI_API_KEY: 'key-openai', SKYDIVE_MODEL: 'gpt-6.1-terra' })
-  // Fresh desktop vision defaults to recommended smart policy with countdown/fastClicks/taskReview off.
+  // Fresh desktop vision defaults to persistent Full Auto with countdown/fastClicks/taskReview off.
   const fresh = executionSettings({ desktop: true, mode: 'vision', modelSlot: 'primary' }, visionCfg)
-  assert.equal(fresh.askPolicy, 'smart')
-  assert.equal(fresh.autoOrdinary, true)
+  assert.equal(fresh.askPolicy, 'auto')
+  assert.equal(fresh.autoOrdinary, false)
   assert.equal(fresh.turbo, false)
   assert.equal(fresh.countdown, false)
   assert.equal(fresh.fastClicks, false)
@@ -525,19 +525,27 @@ test('executionSettings unifies askPolicy (smart default, always/turbo explicit,
   assert.equal(always.taskReview, false)
   assert.equal(always.countdown, false)
 
-  // Legacy autoOrdinary migration: 'off' -> always, 'on' -> smart, temporary boolean false does not override default smart.
+  // Legacy autoOrdinary migration: 'off' -> always, 'on' -> auto, temporary boolean false does not override default auto.
   assert.equal(
     executionSettings({ desktop: true, mode: 'vision', modelSlot: 'primary', autoOrdinary: 'off' }, visionCfg).askPolicy,
     'always',
   )
   assert.equal(
     executionSettings({ desktop: true, mode: 'vision', modelSlot: 'primary', autoOrdinary: 'on' }, visionCfg).askPolicy,
-    'smart',
+    'auto',
   )
   assert.equal(
     executionSettings({ desktop: true, mode: 'vision', modelSlot: 'primary', autoOrdinary: false }, visionCfg).askPolicy,
-    'smart',
+    'auto',
   )
+  // Explicit auto opts in to hands-free routine automation without auto-send.
+  const auto = executionSettings(
+    { desktop: true, mode: 'vision', modelSlot: 'primary', askPolicy: 'auto' },
+    visionCfg,
+  )
+  assert.equal(auto.askPolicy, 'auto')
+  assert.equal(auto.autoOrdinary, false)
+  assert.equal(auto.turbo, false)
 
   // Dual supports always, smart, and session-only turbo.
   const dualSmart = executionSettings(

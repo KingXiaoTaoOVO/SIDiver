@@ -1,7 +1,7 @@
 // Shared approval policy, legacy migration, and unwaivable safety-floor rules.
 // Pure browser-compatible ESM so desktop main, Session, and UI share one contract.
 
-export const ASK_POLICIES = Object.freeze(['always', 'smart', 'turbo'])
+export const ASK_POLICIES = Object.freeze(['always', 'smart', 'auto', 'turbo'])
 const ASK_POLICY_SET = new Set(ASK_POLICIES)
 
 export function isValidAskPolicy(value) {
@@ -17,17 +17,26 @@ export function migrateAskPolicy(storage) {
     legacyAuto = storage?.getItem?.('autoOrdinary') ?? null
     legacyGrouped = storage?.getItem?.('groupKeyboardApproval') ?? null
   } catch {
-    return { policy: 'smart', migrated: false, source: 'default' }
+    return { policy: 'auto', migrated: false, source: 'default' }
   }
-  // Never restore Turbo from persistent storage.
-  if (explicit === 'always' || explicit === 'smart') {
-    return { policy: explicit, migrated: false, source: 'explicit' }
+  // Auto is now the persistent default. Older builds saved the default Smart
+  // policy (which still asked for every unlabeled click); upgrade that stored
+  // value once so existing users get hands-free desktop automation.
+  if (explicit === 'auto') {
+    return { policy: 'auto', migrated: false, source: 'explicit' }
   }
+  if (explicit === 'smart') {
+    return { policy: 'auto', migrated: false, source: 'smart-upgraded' }
+  }
+  if (explicit === 'always') {
+    return { policy: 'always', migrated: false, source: 'explicit' }
+  }
+  // Turbo is intentionally session-only and is never restored.
   if (explicit === 'turbo') {
-    return { policy: 'smart', migrated: true, source: 'turbo-cleared' }
+    return { policy: 'auto', migrated: true, source: 'turbo-cleared' }
   }
   if (legacyAuto === 'on') {
-    return { policy: 'smart', migrated: true, source: 'legacy-on' }
+    return { policy: 'auto', migrated: true, source: 'legacy-on' }
   }
   if (legacyAuto === 'off') {
     return { policy: 'always', migrated: true, source: 'legacy-off' }
@@ -35,23 +44,24 @@ export function migrateAskPolicy(storage) {
   if (legacyGrouped === 'on') {
     return { policy: 'always', migrated: true, source: 'legacy-grouped' }
   }
-  return { policy: 'smart', migrated: false, source: 'default' }
+  return { policy: 'auto', migrated: false, source: 'default' }
 }
 
-export function resolveAskPolicy(options = {}, { canSmart = true, canTurbo = false, defaultPolicy = 'smart' } = {}) {
+export function resolveAskPolicy(options = {}, { canSmart = true, canTurbo = false, defaultPolicy = 'auto' } = {}) {
   if (options.askPolicy != null) {
     if (!isValidAskPolicy(options.askPolicy)) throw Error('未知的审批策略')
-    if (options.askPolicy === 'turbo') return canTurbo ? 'turbo' : canSmart ? 'smart' : 'always'
+    if (options.askPolicy === 'turbo') return canTurbo ? 'turbo' : canSmart ? 'auto' : 'always'
+    if (options.askPolicy === 'auto') return canSmart ? 'auto' : 'always'
     if (options.askPolicy === 'smart') return canSmart ? 'smart' : 'always'
     return 'always'
   }
   if (options.turbo === true) return canTurbo ? 'turbo' : 'always'
   if (options.autoOrdinary === 'off') return 'always'
-  if (options.autoOrdinary === true || options.autoOrdinary === 'on') return canSmart ? 'smart' : 'always'
+  if (options.autoOrdinary === true || options.autoOrdinary === 'on') return canSmart ? 'auto' : 'always'
   // Preserve explicit legacy grouping / fast-click test configurations when askPolicy is omitted.
   if (options.taskReview === true || options.fastClicks === true) return 'always'
   // Do not mistake an old UI's hidden-control boolean `autoOrdinary: false` for an explicit opt-out.
-  return canSmart && defaultPolicy === 'smart' ? 'smart' : 'always'
+  return canSmart && (defaultPolicy === 'auto' || defaultPolicy === 'smart') ? defaultPolicy : 'always'
 }
 
 const TERMINAL_EXACT = new Set([
@@ -653,6 +663,35 @@ export function evaluateApproval(a, config, ctx = {}) {
   }
 
   const safeKey = a.name === 'key' && ctx.focus != null && (!isSubmitKey(a.key) || isVerifiedSearchContext(ctx))
+
+  // Full-auto policy: after the unwaivable safety floor above, every routine
+  // desktop input (pointer movement, clicks, typing, drags, keys, scrolling)
+  // runs without a per-step review. Password/secret fields, protected regions,
+  // terminals, destructive/payment/publish/auth actions, flagged reviews and
+  // explicit message sends still stop for confirmation.
+  if (policy === 'auto') {
+    let ok = false
+    if (config.brain === 'dual') {
+      // Dual-brain keeps its independent reviewer veto and low-risk vote.
+      if (config.fastDecision && ctx.risk === 'low') {
+        if (a.name === 'click' || a.name === 'doubleClick' || a.name === 'rightClick') ok = Boolean(ctx.crossCheck)
+        else if (a.name === 'type' || a.name === 'drag' || a.name === 'key') ok = ctx.focus != null
+      }
+    } else if (config.brain === 'single') {
+      if (a.name === 'click' || a.name === 'doubleClick' || a.name === 'rightClick') ok = true
+      else if (a.name === 'type' || a.name === 'drag' || a.name === 'key') ok = ctx.focus != null
+    }
+    return {
+      policy: 'auto',
+      requiresReview: !ok,
+      safetyFloor: null,
+      reviewReason: '',
+      allowCountdown: false,
+      allowGrouped: false,
+      reuseApproval: false,
+      autoAllowed: ok,
+    }
+  }
 
   // Smart policy: auto-run ONLY actions with sufficient verified evidence.
   if (policy === 'smart') {

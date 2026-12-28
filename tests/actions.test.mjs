@@ -605,25 +605,60 @@ test('Turbo does not treat money transfers, bulk sends or sensitive drafts as or
   }
 })
 
-test('migrateAskPolicy and resolveAskPolicy preserve user intent and never restore Turbo from storage', () => {
+test('migrateAskPolicy and resolveAskPolicy use persistent Full Auto by default and never restore Turbo from storage', () => {
   const mem = (obj) => ({ getItem: (k) => (Object.hasOwn(obj, k) ? obj[k] : null) })
-  assert.deepEqual(migrateAskPolicy(mem({})), { policy: 'smart', migrated: false, source: 'default' })
-  assert.deepEqual(migrateAskPolicy(mem({ autoOrdinary: 'on' })), { policy: 'smart', migrated: true, source: 'legacy-on' })
+  assert.deepEqual(migrateAskPolicy(mem({})), { policy: 'auto', migrated: false, source: 'default' })
+  assert.deepEqual(migrateAskPolicy(mem({ autoOrdinary: 'on' })), { policy: 'auto', migrated: true, source: 'legacy-on' })
   assert.deepEqual(migrateAskPolicy(mem({ autoOrdinary: 'off' })), { policy: 'always', migrated: true, source: 'legacy-off' })
   assert.deepEqual(migrateAskPolicy(mem({ groupKeyboardApproval: 'on' })), { policy: 'always', migrated: true, source: 'legacy-grouped' })
   assert.deepEqual(migrateAskPolicy(mem({ askPolicy: 'always', autoOrdinary: 'on' })), { policy: 'always', migrated: false, source: 'explicit' })
-  assert.deepEqual(migrateAskPolicy(mem({ askPolicy: 'smart', autoOrdinary: 'off' })), { policy: 'smart', migrated: false, source: 'explicit' })
-  assert.deepEqual(migrateAskPolicy(mem({ askPolicy: 'turbo' })), { policy: 'smart', migrated: true, source: 'turbo-cleared' })
+  assert.deepEqual(migrateAskPolicy(mem({ askPolicy: 'auto', autoOrdinary: 'off' })), { policy: 'auto', migrated: false, source: 'explicit' })
+  // Old builds persisted the default Smart policy; upgrade it so users stop getting
+  // a confirmation for every unlabeled click.
+  assert.deepEqual(migrateAskPolicy(mem({ askPolicy: 'smart', autoOrdinary: 'off' })), { policy: 'auto', migrated: false, source: 'smart-upgraded' })
+  assert.deepEqual(migrateAskPolicy(mem({ askPolicy: 'turbo' })), { policy: 'auto', migrated: true, source: 'turbo-cleared' })
 
-  assert.equal(resolveAskPolicy({}, { canSmart: true, canTurbo: true }), 'smart')
+  assert.equal(resolveAskPolicy({}, { canSmart: true, canTurbo: true }), 'auto')
   assert.equal(resolveAskPolicy({ autoOrdinary: 'off' }, { canSmart: true, canTurbo: true }), 'always')
-  assert.equal(resolveAskPolicy({ autoOrdinary: 'on' }, { canSmart: true, canTurbo: true }), 'smart')
-  // Hidden UI boolean false must NOT override the new smart default.
-  assert.equal(resolveAskPolicy({ autoOrdinary: false }, { canSmart: true, canTurbo: true }), 'smart')
+  assert.equal(resolveAskPolicy({ autoOrdinary: 'on' }, { canSmart: true, canTurbo: true }), 'auto')
+  // Hidden UI boolean false must NOT override the new Full Auto default.
+  assert.equal(resolveAskPolicy({ autoOrdinary: false }, { canSmart: true, canTurbo: true }), 'auto')
+  assert.equal(resolveAskPolicy({ askPolicy: 'auto' }, { canSmart: true, canTurbo: true }), 'auto')
+  assert.equal(resolveAskPolicy({ askPolicy: 'auto' }, { canSmart: false, canTurbo: true }), 'always')
   assert.equal(resolveAskPolicy({ askPolicy: 'turbo' }, { canSmart: true, canTurbo: true }), 'turbo')
-  assert.equal(resolveAskPolicy({ askPolicy: 'turbo' }, { canSmart: true, canTurbo: false }), 'smart')
+  assert.equal(resolveAskPolicy({ askPolicy: 'turbo' }, { canSmart: true, canTurbo: false }), 'auto')
   assert.equal(resolveAskPolicy({ askPolicy: 'smart' }, { canSmart: false, canTurbo: false }), 'always')
   assert.throws(() => resolveAskPolicy({ askPolicy: 'invalid' }), /未知的审批策略/)
+})
+
+test('Full Auto runs routine clicks, typing, drags and keys without per-step confirmation while keeping the safety floor', () => {
+  const auto = { desktop: true, mode: 'vision', brain: 'single', askPolicy: 'auto' }
+  const ctx = { focus: 'browser', observedLabel: '' }
+  for (const a of [
+    { name: 'click', x: 400, y: 300 },
+    { name: 'doubleClick', x: 400, y: 300 },
+    { name: 'rightClick', x: 400, y: 300 },
+    { name: 'type', text: 'hello' },
+    { name: 'drag', x: 100, y: 100, x2: 300, y2: 300 },
+    { name: 'key', key: 'enter' },
+    { name: 'key', key: 'tab' },
+  ]) {
+    const result = evaluateApproval(action(a), auto, ctx)
+    assert.equal(result.requiresReview, false, a.name + ' ' + (a.key || ''))
+    assert.equal(result.autoAllowed, true)
+  }
+  // No focus means no confident keyboard target: ask rather than typing blind.
+  for (const a of [{ name: 'type', text: 'hello' }, { name: 'key', key: 'tab' }, { name: 'drag', x: 1, y: 1, x2: 2, y2: 2 }]) {
+    assert.equal(evaluateApproval(action(a), auto, {}).requiresReview, true)
+  }
+  // Explicit message send, multiline text, sensitive fields, terminals and unknown risk still ask.
+  const send = action({ name: 'key', key: 'enter', messageReview: { recipient: 'Alex', text: 'Hello' } })
+  assert.equal(evaluateApproval(send, auto, ctx).requiresReview, true)
+  assert.equal(evaluateApproval({ name: 'type', text: 'line1\nline2' }, auto, ctx).requiresReview, true)
+  assert.equal(evaluateApproval(action({ name: 'type', text: 'secret' }), auto, { ...ctx, sensitiveFocused: true }).requiresReview, true)
+  assert.equal(evaluateApproval(action({ name: 'type', text: 'dir' }), auto, { ...ctx, focusName: 'Windows Terminal' }).requiresReview, true)
+  assert.equal(evaluateApproval(action({ name: 'click', x: 10, y: 10 }), auto, { ...ctx, observedLabel: 'Delete' }).requiresReview, true)
+  assert.equal(evaluateApproval(action({ name: 'click', x: 10, y: 10, review: 'manual' }), auto, ctx).requiresReview, true)
 })
 
 test('Turbo never grants auto-send to workflow replays (flow:true or flow:true+voice:true) and enforces safety floor on sends, high-risk actions, and protectedRects', () => {

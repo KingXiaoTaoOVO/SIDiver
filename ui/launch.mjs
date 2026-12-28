@@ -121,8 +121,8 @@ export function preferredAskPolicy(storage = localStorage) {
 }
 
 export function saveAskPolicy(policy, storage = localStorage) {
-  // Never persist Turbo across sessions.
-  if (policy !== 'always' && policy !== 'smart') return
+  // Never persist session-only Turbo across sessions.
+  if (policy !== 'always' && policy !== 'auto' && policy !== 'smart') return
   try {
     storage.setItem('askPolicy', policy)
   } catch {}
@@ -130,7 +130,11 @@ export function saveAskPolicy(policy, storage = localStorage) {
 
 export function askPolicyNote(policy, { dual = false, migrated = false } = {}) {
   const base =
-    policy === 'turbo'
+    policy === 'auto'
+      ? dual
+        ? '全自动（双脑）：点击、移动、滚动、输入、拖拽、按键和打开应用等常规操作在独立复核通过后自动连续执行，无需逐步确认；密码、支付、删除、发布、授权、终端、发送消息及复核无法判定的操作仍需确认。'
+        : '全自动：点击、双击、右击、移动鼠标、滚动、输入、拖拽、打开应用、Enter 等常规操作全部自动连续执行，无需逐步确认；仅密码、支付、删除、发布、授权、终端及发送消息等高风险操作仍会确认。可在控制条随时切回每次询问。'
+    : policy === 'turbo'
       ? dual
         ? 'Turbo 仅本次会话生效（双脑）。点击须独立定位，操作须通过低风险复核。文字指令可自动执行点击、双击、右击、输入、拖动、Enter 和 Shift+Enter，也可自动发送普通单行消息。离线语音结束后，明确说出收件人和正文且与本次输入的单行草稿匹配时，可自动发送一次。其他语音发送、多行消息、密码字段、终端、删除、支付、发布和授权仍需确认。切换共享范围、结束控制或重启即清除。'
         : 'Turbo 仅本次会话生效。单脑模式下，文字指令可自动执行点击、输入、拖动、Enter 和 Shift+Enter，也可自动发送普通单行消息。离线语音结束后，明确说出收件人和正文且与本次输入的单行草稿匹配时，可自动发送一次。其他语音发送、多行消息、密码字段、终端、删除、支付、发布和授权仍需确认。切换共享范围、结束控制或重启即清除。'
@@ -1550,7 +1554,7 @@ export function createLaunch({ call, connected, settings, practice, micDevice, g
     const canLaunchTurbo = brain !== 'dual' || (slot !== 'valen' && !!caps?.fastDecider)
     const turboOpt = $('launchAskPolicy').querySelector('[value=turbo]')
     if (turboOpt) turboOpt.disabled = !canLaunchTurbo
-    if (!canLaunchTurbo && $('launchAskPolicy').value === 'turbo') $('launchAskPolicy').value = 'smart'
+    if (!canLaunchTurbo && $('launchAskPolicy').value === 'turbo') $('launchAskPolicy').value = 'auto'
     const askPolicy = canPolicy ? $('launchAskPolicy').value : 'always'
     const pref = askPolicyPreference()
     $('launchPolicyHint').textContent = canPolicy
@@ -1815,8 +1819,8 @@ export function createLaunch({ call, connected, settings, practice, micDevice, g
       const modelSlot = caps.defaultVisionSlot
       if (!modelSlot || selectedDisplayId === '') return
       const canLaunchTurbo = brain !== 'dual' || (modelSlot !== 'valen' && !!caps?.fastDecider)
-      const askPolicy = !canLaunchTurbo && selectedPolicy === 'turbo' ? 'smart' : selectedPolicy
-      const savePolicy = !guide && !$('launchAskPolicyRow').hidden && (askPolicy === 'always' || askPolicy === 'smart')
+      const askPolicy = !canLaunchTurbo && selectedPolicy === 'turbo' ? 'auto' : selectedPolicy
+      const savePolicy = !guide && !$('launchAskPolicyRow').hidden && (askPolicy === 'always' || askPolicy === 'auto')
       await call('configure', {
         desktop: true,
         mode: 'vision',

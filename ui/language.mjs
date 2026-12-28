@@ -413,6 +413,18 @@ const translations = {
   '边说边执行，并按当前审批档位核验。': 'Steps can run as you speak and follow your active approval policy.',
   审批档位: 'Approval',
   每次询问: 'Ask every time',
+  '全自动（推荐）': 'Full Auto (Recommended)',
+  全自动: 'Full Auto',
+  'Full Auto (Recommended)': 'Full Auto (Recommended)',
+  'Full Auto': 'Full Auto',
+  'Full Auto: routine actions such as clicks, double-clicks, right-clicks, mouse movement, scrolling, typing, dragging, opening apps and Enter run continuously without step-by-step confirmation. Only high-risk actions such as password, payment, deletion, publishing, authorization, terminal and sending messages still require confirmation. Switch back to Ask every time from the control bar at any time.':
+    'Full Auto: routine actions such as clicks, double-clicks, right-clicks, mouse movement, scrolling, typing, dragging, opening apps and Enter run continuously without step-by-step confirmation. Only high-risk actions such as password, payment, deletion, publishing, authorization, terminal and sending messages still require confirmation. Switch back to Ask every time from the control bar at any time.',
+  'Full Auto (Dual): routine actions such as clicks, mouse movement, scrolling, typing, dragging, keys and opening apps run continuously after the independent check passes, with no step-by-step confirmation. Password, payment, deletion, publishing, authorization, terminal, message sending and unverified actions still require confirmation.':
+    'Full Auto (Dual): routine actions such as clicks, mouse movement, scrolling, typing, dragging, keys and opening apps run continuously after the independent check passes, with no step-by-step confirmation. Password, payment, deletion, publishing, authorization, terminal, message sending and unverified actions still require confirmation.',
+  '全自动：点击、双击、右击、移动鼠标、滚动、输入、拖拽、打开应用、Enter 等常规操作全部自动连续执行，无需逐步确认；仅密码、支付、删除、发布、授权、终端及发送消息等高风险操作仍会确认。可在控制条随时切回每次询问。':
+    'Full Auto: routine actions such as clicks, double-clicks, right-clicks, mouse movement, scrolling, typing, dragging, opening apps and Enter run continuously without step-by-step confirmation. Only high-risk actions such as password, payment, deletion, publishing, authorization, terminal and sending messages still require confirmation. Switch back to Ask every time from the control bar at any time.',
+  '全自动（双脑）：点击、移动、滚动、输入、拖拽、按键和打开应用等常规操作在独立复核通过后自动连续执行，无需逐步确认；密码、支付、删除、发布、授权、终端、发送消息及复核无法判定的操作仍需确认。':
+    'Full Auto (Dual): routine actions such as clicks, mouse movement, scrolling, typing, dragging, keys and opening apps run continuously after the independent check passes, with no step-by-step confirmation. Password, payment, deletion, publishing, authorization, terminal, message sending and unverified actions still require confirmation.',
   '智能审批（推荐）': 'Smart (Recommended)',
   'Turbo（仅本次生效）': 'Turbo (this session only)',
   'Turbo（自动发送）': 'Turbo (auto-send)',
@@ -946,6 +958,7 @@ const translations = {
   播报中: 'Speaking',
   逐次确认: 'Ask always',
   智能审批: 'Smart',
+  全自动: 'Full Auto',
   '全局快捷键存在冲突，请使用面板或托盘操作。': 'Global shortcut conflict detected. Use the panel or tray menu.',
   '切换快捷键冲突': 'Toggle shortcut conflict',
   '语音快捷键冲突': 'Voice shortcut conflict',
@@ -1635,6 +1648,10 @@ const spanishTranslations = {
   "Steps can run as you speak and follow your active approval policy.": "Los pasos pueden ejecutarse mientras hablas y siguen tu política de aprobación activa.",
   "Approval": "Aprobación",
   "Ask every time": "Preguntar cada vez",
+  "Full Auto (Recommended)": "Automático (recomendado)",
+  "Full Auto": "Automático",
+  "Full Auto: routine actions such as clicks, double-clicks, right-clicks, mouse movement, scrolling, typing, dragging, opening apps and Enter run continuously without step-by-step confirmation. Only high-risk actions such as password, payment, deletion, publishing, authorization, terminal and sending messages still require confirmation. Switch back to Ask every time from the control bar at any time.": "Automático: las acciones rutinarias como clics, doble clic, clic derecho, mover el mouse, desplazarse, escribir, arrastrar, abrir aplicaciones y Enter se ejecutan de forma continua sin confirmación paso a paso. Solo las acciones de alto riesgo como contraseñas, pagos, eliminación, publicación, autorización, terminal y envío de mensajes siguen pidiendo confirmación. Puedes volver a Preguntar cada vez desde la barra de control.",
+  "Full Auto (Dual): routine actions such as clicks, mouse movement, scrolling, typing, dragging, keys and opening apps run continuously after the independent check passes, with no step-by-step confirmation. Password, payment, deletion, publishing, authorization, terminal, message sending and unverified actions still require confirmation.": "Automático (Dual): las acciones rutinarias como clics, mover el mouse, desplazarse, escribir, arrastrar, teclas y abrir aplicaciones se ejecutan de forma continua tras pasar la verificación independiente, sin confirmación paso a paso. Contraseñas, pagos, eliminación, publicación, autorización, terminal, envío de mensajes y acciones no verificadas siguen pidiendo confirmación.",
   "Smart (Recommended)": "Inteligente (recomendado)",
   "Turbo (this session only)": "Turbo (solo esta sesión)",
   "Turbo (auto-send)": "Turbo (envío automático)",

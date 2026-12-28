@@ -1300,6 +1300,10 @@ input[type='checkbox'] {
   background: #e7f3ff;
   color: #1956c8;
 }
+.statusPill[data-policy='auto'] {
+  background: #e3f6ec;
+  color: #0d6b47;
+}
 .statusPill[data-policy='turbo'] {
   background: #fef3c7;
   color: #b45309;
@@ -2329,6 +2333,10 @@ body:not(.desktop) #status {
 #panelPolicy:hover {
   border-color: var(--blue);
   color: var(--blue);
+}
+#panelPolicy[data-policy='auto'] {
+  border-color: rgba(13, 107, 71, 0.35);
+  color: #0d6b47;
 }
 #panelPolicy[data-policy='smart'] {
   border-color: rgba(37, 99, 235, 0.35);
