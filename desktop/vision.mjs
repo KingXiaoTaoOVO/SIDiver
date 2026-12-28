@@ -225,7 +225,12 @@ export async function infer(config, task, image, signal, send = fetch) {
     if (e instanceof StreamError) throw Error(e.message)
     throw Error(e.name === 'TimeoutError' ? '模型 45 秒内没有响应' : '模型连接失败，请检查网络和基础地址')
   }
-  if (!res.ok) throw Error('模型请求失败 (HTTP ' + res.status + ')，请检查模型名称、权限和额度')
+  if (!res.ok)
+    throw Error(
+      res.status === 429
+        ? '模型请求失败 (HTTP 429)：API 额度或频率受限，请稍后重试或更换 API Key'
+        : '模型请求失败 (HTTP ' + res.status + ')，请检查模型名称、权限和额度',
+    )
   signal.throwIfAborted()
   const result = data?.output
     ?.filter((o) => o.type === 'message')

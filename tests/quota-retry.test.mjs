@@ -95,7 +95,10 @@ test('default quota waits fit the plan deadline and account for time already spe
         if (calls.length === 1) now += latency
         return limited()
       }
-      await assert.rejects(infer({ token: 'test' }, planTask(), '', signal, send), /HTTP 429/)
+      await assert.rejects(
+        infer({ token: 'test' }, planTask(), '', signal, send),
+        (error) => /HTTP 429/.test(error.message) && /额度或频率受限/.test(error.message),
+      )
       assert.deepEqual(calls, expected)
     }
     const index = t.mock.fn(limited)

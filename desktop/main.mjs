@@ -2983,9 +2983,7 @@ function positionPanel(height, display = control?.display ?? screen.getPrimaryDi
   applyPanelBounds(
     win,
     {
-      x: workArea.x + (process.platform === 'darwin'
-        ? Math.round((workArea.width - width) / 2)
-        : Math.max(0, workArea.width - width - 16)),
+      x: workArea.x + Math.round((workArea.width - width) / 2),
       y: workArea.y + 14,
       width,
       height: Math.min(height, workArea.height),

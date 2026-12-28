@@ -369,7 +369,12 @@ export async function planChatVision(provider, task, image, signal, send = fetch
       throw Error(e.name === 'TimeoutError' ? '模型 45 秒内没有响应' : '模型连接失败，请检查网络和基础地址')
     }
     signal?.throwIfAborted()
-    if (!res.ok) throw Error('模型请求失败 (HTTP ' + res.status + ')，请检查模型名称、权限和额度')
+    if (!res.ok)
+      throw Error(
+        res.status === 429
+          ? '模型请求失败 (HTTP 429)：API 额度或频率受限，请稍后重试或更换 API Key'
+          : '模型请求失败 (HTTP ' + res.status + ')，请检查模型名称、权限和额度',
+      )
     const choice = data?.choices?.[0]
     const rawFinish = choice?.finish_reason
     const finishReason = typeof rawFinish === 'string' ? rawFinish.trim().toLowerCase() : rawFinish

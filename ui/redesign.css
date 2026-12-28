@@ -4805,7 +4805,9 @@ html[data-theme='glass'] body.desktop:not(.trial-floating) #dock > #panel:focus-
 html[data-theme='glass'] body.desktop:not(.trial-floating) #dock > #feedback {
   border-radius: 14px !important;
   border: 1px solid rgba(17, 17, 16, 0.12) !important;
+  background: #ffffff !important;
   box-shadow: none !important;
+  opacity: 1 !important;
 }
 html[data-theme='glass'] body.desktop:not(.trial-floating) #settings,
 html[data-theme='glass'] body.desktop:not(.trial-floating) #workflowsPanel {
@@ -4840,30 +4842,23 @@ html[data-theme='glass'] body.desktop:not(.trial-floating) #settings .atlSetting
   padding: 10px 14px !important;
 }
 
-/* ── Dynamic Island voice HUD ─────────────────────────────────────────── */
+/* ── Dynamic Island × Skydive living voice HUD ─────────────────────────── */
 #voiceIsland {
   position: relative;
+  flex-direction: column;
   align-items: center;
-  gap: 11px;
+  justify-content: center;
   box-sizing: border-box;
-  width: min(344px, 100%);
-  height: 64px;
+  width: fit-content;
+  max-width: 100%;
   margin: 0 auto;
-  padding: 0 11px 0 13px;
-  border-radius: 999px;
-  color: #f6f7f9;
-  background:
-    radial-gradient(120% 170% at 14% -18%, rgba(255, 255, 255, 0.17), transparent 48%),
-    linear-gradient(180deg, #15171b 0%, #0a0b0d 68%, #050607 100%);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  box-shadow:
-    0 26px 52px -20px rgba(0, 0, 0, 0.72),
-    0 12px 24px -14px rgba(0, 0, 0, 0.58),
-    inset 0 1px 0 rgba(255, 255, 255, 0.19),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.04);
+  padding: 6px 14px 4px;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
   isolation: isolate;
-  animation: voiceIslandIn 0.44s cubic-bezier(0.2, 1.22, 0.32, 1) both;
-  -webkit-app-region: no-drag;
+  animation: voiceIslandIn 0.42s cubic-bezier(0.22, 1.28, 0.36, 1) both;
+  -webkit-app-region: drag;
   user-select: none;
 }
 #voiceIsland:not([hidden]) {
@@ -4874,152 +4869,183 @@ html[data-theme='glass'] body.desktop:not(.trial-floating) #settings .atlSetting
 }
 body:not(.desktop) #voiceIsland {
   position: fixed;
-  top: 18px;
+  top: 14px;
   left: 50%;
   translate: -50% 0;
   z-index: 90;
-  width: min(344px, calc(100vw - 32px));
 }
 .islandOrb {
   position: relative;
-  z-index: 1;
+  z-index: 4;
   flex: none;
-  width: 42px;
-  height: 42px;
+  width: 60px;
+  height: 58px;
+  margin-bottom: -15px;
   display: grid;
   place-items: center;
-}
-.islandOrb::before,
-.islandOrb::after {
-  content: '';
-  position: absolute;
   pointer-events: none;
+  animation: islandFloat 3.6s ease-in-out infinite;
 }
-.islandOrb::before {
+.islandCloud {
+  position: absolute;
   inset: 0;
-  border-radius: 56% 44% 52% 48% / 46% 55% 45% 54%;
-  background: conic-gradient(
-    from 140deg,
-    #ffffff 0deg,
-    #cfd5df 76deg,
-    #ffffff 148deg,
-    #98a1b0 234deg,
-    #f4f6f9 304deg,
-    #ffffff 360deg
-  );
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.36),
-    0 0 22px rgba(255, 255, 255, 0.3),
-    0 7px 16px rgba(0, 0, 0, 0.46);
-  animation: islandBlob 5.4s ease-in-out infinite;
+  display: grid;
+  place-items: center;
+  animation: islandSpin 11s linear infinite;
+  will-change: transform;
 }
-.islandOrb::after {
-  inset: -6px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.3), transparent 68%);
-  filter: blur(8px);
-  opacity: 0.56;
-  animation: islandHalo 3.2s ease-in-out infinite;
+.islandCloudSvg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 5px 14px rgba(56, 152, 255, 0.34));
+  animation: islandBreath 3.4s ease-in-out infinite;
 }
-.islandOrb i {
+.islandOrb > i {
   position: relative;
-  z-index: 2;
-  width: 25px;
-  height: 25px;
-  color: #050607;
-  filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.26));
+  z-index: 3;
+  width: 22px;
+  height: 22px;
+  color: #0b1628;
+  transform: translate(1px, 0.5px);
+  filter: drop-shadow(0 1px 1.5px rgba(255, 255, 255, 0.65));
+  transition: transform 0.24s cubic-bezier(0.22, 1.28, 0.36, 1), opacity 0.2s ease;
 }
-.islandOrb i svg {
+.islandOrb > i svg {
   display: block;
   width: 100%;
   height: 100%;
 }
-.islandCopy {
-  flex: 1;
-  min-width: 0;
-  display: flex;
+.islandPill {
+  position: relative;
+  z-index: 3;
+  display: inline-flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
+  height: 32px;
+  min-width: 120px;
+  padding: 0 5px 0 11px;
+  border-radius: 999px;
+  background: rgba(250, 252, 255, 0.92);
+  border: 1px solid rgba(17, 17, 16, 0.09);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    0 4px 16px -6px rgba(17, 24, 39, 0.22);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-app-region: drag;
+  cursor: grab;
+}
+.islandPill:active {
+  cursor: grabbing;
+}
+.islandCopy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  -webkit-app-region: drag;
+  pointer-events: none;
 }
 #voiceIslandTitle {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
-  color: #f6f7f9;
-  font-size: 13.5px;
+  color: #141413;
+  font-size: 12.5px;
   font-weight: 560;
   line-height: 1;
-  letter-spacing: 0.005em;
+  letter-spacing: -0.012em;
 }
 .islandWave {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 2.5px;
-  height: 16px;
+  gap: 2px;
+  height: 13px;
 }
 .islandWave b {
   display: block;
-  width: 2.5px;
-  height: 4px;
+  width: 1.8px;
+  height: 3.5px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.74);
-  animation: islandBar 1.05s ease-in-out infinite;
+  background: #141413;
+  opacity: 0.7;
+  animation: islandBar 1s ease-in-out infinite;
 }
 .islandWave b:nth-child(2) {
-  animation-delay: -0.74s;
+  animation-delay: -0.66s;
 }
 .islandWave b:nth-child(3) {
-  animation-delay: -0.36s;
+  animation-delay: -0.33s;
 }
-.islandWave b:nth-child(4) {
-  animation-delay: -0.58s;
+/* State choreography: calm preparing / alive listening / focused processing */
+#voiceIsland[data-state='preparing'] .islandCloud {
+  animation-duration: 18s;
 }
-#voiceIsland[data-state='preparing'] .islandOrb::before {
-  animation-duration: 8s;
-  opacity: 0.82;
+#voiceIsland[data-state='preparing'] .islandCloudSvg {
+  filter: saturate(0.28) brightness(1.06) drop-shadow(0 4px 12px rgba(100, 116, 139, 0.22));
+  animation-duration: 5.2s;
 }
 #voiceIsland[data-state='preparing'] .islandWave b {
-  animation-duration: 1.55s;
-  opacity: 0.55;
+  animation-duration: 1.5s;
+  opacity: 0.42;
 }
-#voiceIsland[data-state='processing'] .islandOrb::before {
-  animation-duration: 2.8s;
+#voiceIsland[data-state='processing'] .islandCloud {
+  animation-duration: 4.2s;
+}
+#voiceIsland[data-state='processing'] .islandCloudSvg {
+  filter: hue-rotate(28deg) saturate(1.22) drop-shadow(0 5px 18px rgba(79, 70, 229, 0.42));
+  animation-duration: 1.8s;
+}
+#voiceIsland[data-state='processing'] .islandOrb > i {
+  transform: translate(1px, 0) rotate(-8deg) scale(1.05);
 }
 #voiceIsland[data-state='processing'] .islandWave b {
-  animation-duration: 0.72s;
+  animation-duration: 0.6s;
+  opacity: 0.9;
 }
 #voiceIslandStop {
   flex: none;
-  width: 32px;
-  height: 32px;
+  width: 22px !important;
+  min-width: 22px !important;
+  height: 22px !important;
+  min-height: 22px !important;
+  padding: 0 !important;
   display: grid;
   place-items: center;
-  border-radius: 50%;
-  background: #f6f7f9;
-  color: #090a0c;
-  box-shadow:
-    inset 0 -1px 0 rgba(0, 0, 0, 0.14),
-    0 4px 12px rgba(0, 0, 0, 0.36);
+  border: 0 !important;
+  border-radius: 50% !important;
+  background: #111110 !important;
+  color: #ffffff !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 1px 2px rgba(17, 17, 16, 0.22) !important;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
   transition:
-    transform 0.2s cubic-bezier(0.2, 1.45, 0.3, 1),
-    background-color 0.18s ease;
+    transform 0.18s cubic-bezier(0.22, 1.38, 0.36, 1),
+    background-color 0.15s ease;
 }
 #voiceIslandStop:hover {
-  background: #ffffff;
-  transform: scale(1.07);
+  background: #272724 !important;
+  transform: scale(1.08);
 }
 #voiceIslandStop:active {
-  transform: scale(0.92);
+  transform: scale(0.91);
 }
 #voiceIslandStop:focus-visible {
-  outline: 2px solid #ffffff;
+  outline: 2px solid #111110;
   outline-offset: 2px;
 }
 #voiceIslandStop i {
-  width: 14px;
-  height: 14px;
+  width: 8px;
+  height: 8px;
+  display: block;
+}
+#voiceIslandStop i svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 html[data-theme='glass'] body.desktop:not(.trial-floating) #voiceIsland {
   position: relative;
@@ -5028,11 +5054,13 @@ html[data-theme='glass'] body.desktop:not(.trial-floating) #voiceIsland {
   translate: none;
   z-index: 2;
   margin: 0 auto;
-  width: min(348px, 100%);
+  width: fit-content;
+  max-width: 100%;
 }
 html[data-theme='glass'] body.desktop:not(.trial-floating).voice-live #dock {
   gap: 0 !important;
   padding: 0 !important;
+  align-items: center;
 }
 html[data-theme='glass'] body.desktop:not(.trial-floating).voice-live #dock > #panel,
 html[data-theme='glass'] body.desktop:not(.trial-floating).voice-live #dock > #feedback,
@@ -5044,56 +5072,57 @@ html[data-theme='glass'] body.desktop:not(.trial-floating).voice-live #dock > #i
 @keyframes voiceIslandIn {
   from {
     opacity: 0;
-    scale: 0.86;
-    filter: blur(7px);
+    transform: translateY(6px) scale(0.86);
+    filter: blur(6px);
   }
   to {
     opacity: 1;
-    scale: 1;
+    transform: translateY(0) scale(1);
     filter: blur(0);
   }
 }
-@keyframes islandBlob {
+@keyframes islandFloat {
   0%,
   100% {
-    border-radius: 56% 44% 52% 48% / 46% 55% 45% 54%;
-    transform: rotate(0deg) scale(1);
-  }
-  33% {
-    border-radius: 44% 56% 45% 55% / 54% 44% 56% 46%;
-    transform: rotate(9deg) scale(1.04, 0.97);
-  }
-  66% {
-    border-radius: 52% 48% 58% 42% / 43% 58% 42% 57%;
-    transform: rotate(-7deg) scale(0.97, 1.03);
-  }
-}
-@keyframes islandHalo {
-  0%,
-  100% {
-    opacity: 0.4;
-    transform: scale(0.96);
+    transform: translateY(0);
   }
   50% {
-    opacity: 0.68;
-    transform: scale(1.08);
+    transform: translateY(-2px);
+  }
+}
+@keyframes islandSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes islandBreath {
+  0%,
+  100% {
+    transform: scale(0.95);
+  }
+  50% {
+    transform: scale(1.06);
   }
 }
 @keyframes islandBar {
   0%,
   100% {
-    height: 4px;
-    opacity: 0.55;
+    height: 3px;
+    opacity: 0.45;
   }
   50% {
-    height: 13px;
-    opacity: 1;
+    height: 10.5px;
+    opacity: 0.96;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   #voiceIsland,
-  .islandOrb::before,
-  .islandOrb::after,
+  .islandOrb,
+  .islandCloud,
+  .islandCloudSvg,
   .islandWave b {
     animation: none !important;
   }

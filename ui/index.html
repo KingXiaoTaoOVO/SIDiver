@@ -966,12 +966,47 @@
       </form>
     </div>
     <div id="voiceIsland" role="status" aria-live="polite" hidden>
-      <span class="islandOrb" aria-hidden="true"><i data-icon="cursor"></i></span>
-      <span class="islandCopy">
-        <strong id="voiceIslandTitle">正在聆听…</strong>
-        <span class="islandWave" aria-hidden="true"><b></b><b></b><b></b><b></b></span>
+      <span class="islandOrb" aria-hidden="true">
+        <span class="islandCloud">
+          <svg class="islandCloudSvg" viewBox="0 0 80 80" aria-hidden="true">
+            <defs>
+              <radialGradient id="sdOrbFill" cx="42%" cy="32%" r="68%">
+                <stop offset="0%" stop-color="#f0f9ff" stop-opacity="0.98"/>
+                <stop offset="46%" stop-color="#7dd3fc" stop-opacity="0.92"/>
+                <stop offset="82%" stop-color="#38bdf8" stop-opacity="0.88"/>
+                <stop offset="100%" stop-color="#2563eb" stop-opacity="0.85"/>
+              </radialGradient>
+              <radialGradient id="sdOrbGlow" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="#bae6fd" stop-opacity="0.85"/>
+                <stop offset="60%" stop-color="#60a5fa" stop-opacity="0.32"/>
+                <stop offset="100%" stop-color="#3b82f6" stop-opacity="0"/>
+              </radialGradient>
+              <filter id="sdOrbSoft" x="-25%" y="-25%" width="150%" height="150%">
+                <feGaussianBlur stdDeviation="2.1"/>
+              </filter>
+            </defs>
+            <circle cx="40" cy="40" r="39" fill="url(#sdOrbGlow)"/>
+            <g filter="url(#sdOrbSoft)">
+              <circle cx="40" cy="24" r="15" fill="url(#sdOrbFill)"/>
+              <circle cx="53" cy="30" r="14" fill="url(#sdOrbFill)"/>
+              <circle cx="56" cy="44" r="14.5" fill="url(#sdOrbFill)"/>
+              <circle cx="48" cy="55" r="14" fill="url(#sdOrbFill)"/>
+              <circle cx="34" cy="56" r="14.5" fill="url(#sdOrbFill)"/>
+              <circle cx="24" cy="46" r="14" fill="url(#sdOrbFill)"/>
+              <circle cx="26" cy="32" r="14.5" fill="url(#sdOrbFill)"/>
+              <circle cx="40" cy="40" r="19" fill="#e0f2fe" fill-opacity="0.72"/>
+            </g>
+          </svg>
+        </span>
+        <i data-icon="logo"></i>
       </span>
-      <button id="voiceIslandStop" type="button" title="停止语音" aria-label="停止语音"><i data-icon="stop"></i></button>
+      <div class="islandPill">
+        <span class="islandCopy">
+          <span class="islandWave" aria-hidden="true"><b></b><b></b><b></b></span>
+          <strong id="voiceIslandTitle">正在聆听</strong>
+        </span>
+        <button id="voiceIslandStop" type="button" title="停止语音" aria-label="停止语音"><i data-icon="stop"></i></button>
+      </div>
     </div>
     <div id="ideas" class="studio">
       <button data-prompt="把配色换成日落"><i data-icon="sun"></i>换成日落</button>

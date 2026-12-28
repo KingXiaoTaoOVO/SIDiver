@@ -5,18 +5,40 @@ export class StreamError extends Error {
     super(message)
     this.name = 'StreamError'
     if (options.truncated) this.truncated = true
+    if (options.reason) this.reason = options.reason
   }
 }
 
 function invalid(options) {
+  if (options?.reason && process.env.SKYDIVE_TIMINGS === '1') {
+    console.warn('[stream] rejected:', options.reason)
+  }
   throw new StreamError('模型流式响应无效', options)
+}
+
+// Some relays stream quota and rate-limit failures as HTTP 200 SSE errors.
+// Turn those into an actionable message without echoing provider text that
+// might contain a key or unrelated private detail.
+function streamLimitError(detail) {
+  const value = detail && typeof detail === 'object' ? detail : {}
+  const text = [value.code, value.type, value.message, value.msg].filter(Boolean).join(' ')
+  if (!text) return null
+  if (/(限额|额度|余额|配额|欠费|用完|quota|insufficient|billing|credit)/i.test(text)) {
+    return new StreamError('API 额度已用完，请等待额度恢复或更换 API Key')
+  }
+  if (/(rate[\s_-]*limit|too many requests|请求过于频繁|频率限制|限流)/i.test(text)) {
+    return new StreamError('模型请求过于频繁，请稍后重试')
+  }
+  return null
 }
 
 const openPlain = /^\s*\{\s*"actions"\s*:\s*\[\s*$/
 const openFenced = /^\s*```(?:json(?=\s))?\s*\{\s*"actions"\s*:\s*\[\s*$/i
-// A few providers add a note after the array. Keep the allowlist small,
-// require JSON strings and never permit a second actions key or tool call.
-const closePlain = /^\s*\]\s*(?:,\s*"(?:note|expectedEffect)"\s*:\s*"(?:[^"\\]|\\.)*"\s*)*\}\s*$/
+// A few providers add short trailing metadata fields after the array. Keep
+// the trailer strictly flat and string-valued, and never permit a second
+// actions key or tool call. Unknown metadata labels are harmless because the
+// final text is still validated end to end before the plan can complete.
+const closePlain = /^\s*\]\s*(?:,\s*"(?!(?:actions|tool_calls|function_call)")[A-Za-z_][\w-]*"\s*:\s*"(?:[^"\\]|\\.)*"\s*)*\}\s*$/
 
 // Scan the canonical {"actions":[...]} envelope once, allowing an optional
 // matching markdown JSON fence. Only a closed object is a preview candidate.
@@ -135,8 +157,10 @@ function responses(plan) {
   let sequence,
     responseId,
     itemId,
-    textDone = false
+    textDone = false,
+    sawDelta = false
   return (event) => {
+    if (!event || typeof event !== 'object') invalid()
     const { type, response, sequence_number: n, item_id: item } = event
     if (
       typeof type !== 'string' ||
@@ -144,8 +168,11 @@ function responses(plan) {
       response?.error ||
       type === 'error' ||
       /refusal|failed|incomplete|function_call/.test(type)
-    )
+    ) {
+      const limited = streamLimitError(event.error ?? response?.error ?? event)
+      if (limited) throw limited
       invalid()
+    }
     if (n != null) {
       if (!Number.isSafeInteger(n) || (sequence != null && n !== sequence + 1)) invalid()
       sequence = n
@@ -161,27 +188,62 @@ function responses(plan) {
         if (itemId !== item) invalid()
       }
       if (type === 'response.output_text.done') {
-        if (event.text !== plan.complete()) invalid()
+        // Most relays stream deltas first, but a few emit only the final
+        // output_text.done payload. Accept that full text once when no delta
+        // was seen; otherwise require it to match what was streamed.
+        if (!sawDelta && typeof event.text === 'string' && event.text.trim()) {
+          plan.append(event.text)
+          sawDelta = true
+        } else {
+          const expected = plan.complete()
+          const doneText = typeof event.text === 'string' ? event.text.trim() : ''
+          if (doneText && doneText !== expected.trim()) {
+            invalid({ reason: 'responses:text_done_mismatch' })
+          }
+        }
         textDone = true
       } else {
-        if (typeof event.delta !== 'string') invalid()
+        if (typeof event.delta !== 'string') invalid({ reason: 'responses:bad_delta' })
+        if (event.delta) sawDelta = true
         plan.append(event.delta)
       }
     }
     if (type !== 'response.completed') return
     const text = plan.complete()
-    if (response?.status != null && response.status !== 'completed') invalid()
+    if (response?.status != null && response.status !== 'completed') {
+      invalid({ reason: 'responses:status_' + String(response.status) })
+    }
     const output = response?.output ?? [{ type: 'message', content: [{ type: 'output_text', text }] }]
-    const messages = output.filter((o) => o.type !== 'reasoning')
+    const messages = Array.isArray(output)
+      ? output.filter((o) => !['reasoning', 'reasoning_summary', 'thought'].includes(o?.type))
+      : []
+    const nonEmptyParts = (content) => {
+      const parts =
+        typeof content === 'string'
+          ? [{ type: 'output_text', text: content }]
+          : Array.isArray(content)
+            ? content
+            : []
+      return parts.filter(
+        (c) =>
+          !(
+            ['output_text', 'text'].includes(c?.type) &&
+            typeof c.text === 'string' &&
+            !c.text.trim()
+          ),
+      )
+    }
+    const parts = messages.length === 1 && messages[0]?.type === 'message'
+      ? nonEmptyParts(messages[0].content)
+      : []
     if (
-      messages.length !== 1 ||
-      messages[0].type !== 'message' ||
-      messages[0].content?.length !== 1 ||
-      messages[0].content[0].type !== 'output_text' ||
-      messages[0].content[0].text !== text
+      parts.length !== 1 ||
+      !['output_text', 'text'].includes(parts[0].type) ||
+      typeof parts[0].text !== 'string' ||
+      parts[0].text.trim() !== text.trim()
     )
-      invalid()
-    return { status: 'completed', output, usage: response?.usage }
+      invalid({ reason: 'responses:completed_output_mismatch' })
+    return { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text }] }], usage: response?.usage }
   }
 }
 
@@ -330,13 +392,36 @@ function completion(signal, notify, { protocol, resolveTag, controls, ax, mapCan
       }
       delivered.set(id, payload)
     }
-    if (handle) return handle(JSON.parse(payload))
+    if (handle) {
+      if (payload === '[DONE]') return
+      let event
+      try {
+        event = JSON.parse(payload)
+      } catch {
+        invalid()
+      }
+      if (event?.error) {
+        const limited = streamLimitError(event.error)
+        if (limited) throw limited
+      }
+      return handle(event)
+    }
     if (payload === '[DONE]') {
       if (finish !== 'stop') invalid()
       return { choices: [{ finish_reason: finish, message: { content: plan.complete() } }], usage }
     }
-    const event = JSON.parse(payload)
-    if (event.error || !Array.isArray(event.choices)) invalid()
+    let event
+    try {
+      event = JSON.parse(payload)
+    } catch {
+      invalid()
+    }
+    if (event?.error || event?.type === 'error') {
+      const limited = streamLimitError(event.error ?? event)
+      if (limited) throw limited
+      invalid()
+    }
+    if (!event || !Array.isArray(event.choices)) invalid()
     if (event.id != null && (protocol !== 'chat' || event.id !== '')) {
       streamId ??= event.id
       if (event.id !== streamId) invalid()
