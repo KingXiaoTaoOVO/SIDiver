@@ -4464,11 +4464,13 @@ else app.whenReady().then(async () => {
     height: 820,
     frame: false,
     transparent: true,
+    backgroundColor: '#00000000',
     show: false,
     hasShadow: false,
     webPreferences: prefs('preload.cjs'),
   })
   preferRoundedWindowCorners(win)
+  win.setBackgroundColor('#00000000')
   for (const eventName of ['maximize', 'unmaximize', 'restore', 'enter-full-screen', 'leave-full-screen', 'show']) {
     win.on(eventName, sendWindowState)
   }

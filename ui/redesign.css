@@ -4741,3 +4741,262 @@ html[data-theme='glass'] body.desktop:not(.trial-floating) #settings .atlSetting
 html[data-theme='glass'] body.desktop:not(.trial-floating) #settings .atlSettingsFoot {
   padding: 10px 14px !important;
 }
+
+/* ── Dynamic Island voice HUD ─────────────────────────────────────────── */
+#voiceIsland {
+  position: relative;
+  align-items: center;
+  gap: 11px;
+  box-sizing: border-box;
+  width: min(344px, 100%);
+  height: 64px;
+  margin: 0 auto;
+  padding: 0 11px 0 13px;
+  border-radius: 999px;
+  color: #f6f7f9;
+  background:
+    radial-gradient(120% 170% at 14% -18%, rgba(255, 255, 255, 0.17), transparent 48%),
+    linear-gradient(180deg, #15171b 0%, #0a0b0d 68%, #050607 100%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow:
+    0 26px 52px -20px rgba(0, 0, 0, 0.72),
+    0 12px 24px -14px rgba(0, 0, 0, 0.58),
+    inset 0 1px 0 rgba(255, 255, 255, 0.19),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.04);
+  isolation: isolate;
+  animation: voiceIslandIn 0.44s cubic-bezier(0.2, 1.22, 0.32, 1) both;
+  -webkit-app-region: no-drag;
+  user-select: none;
+}
+#voiceIsland:not([hidden]) {
+  display: flex;
+}
+#voiceIsland[hidden] {
+  display: none !important;
+}
+body:not(.desktop) #voiceIsland {
+  position: fixed;
+  top: 18px;
+  left: 50%;
+  translate: -50% 0;
+  z-index: 90;
+  width: min(344px, calc(100vw - 32px));
+}
+.islandOrb {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+}
+.islandOrb::before,
+.islandOrb::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+}
+.islandOrb::before {
+  inset: 0;
+  border-radius: 56% 44% 52% 48% / 46% 55% 45% 54%;
+  background: conic-gradient(
+    from 140deg,
+    #ffffff 0deg,
+    #cfd5df 76deg,
+    #ffffff 148deg,
+    #98a1b0 234deg,
+    #f4f6f9 304deg,
+    #ffffff 360deg
+  );
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.36),
+    0 0 22px rgba(255, 255, 255, 0.3),
+    0 7px 16px rgba(0, 0, 0, 0.46);
+  animation: islandBlob 5.4s ease-in-out infinite;
+}
+.islandOrb::after {
+  inset: -6px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.3), transparent 68%);
+  filter: blur(8px);
+  opacity: 0.56;
+  animation: islandHalo 3.2s ease-in-out infinite;
+}
+.islandOrb i {
+  position: relative;
+  z-index: 2;
+  width: 25px;
+  height: 25px;
+  color: #050607;
+  filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.26));
+}
+.islandOrb i svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.islandCopy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+#voiceIslandTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #f6f7f9;
+  font-size: 13.5px;
+  font-weight: 560;
+  line-height: 1;
+  letter-spacing: 0.005em;
+}
+.islandWave {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+  height: 16px;
+}
+.islandWave b {
+  display: block;
+  width: 2.5px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.74);
+  animation: islandBar 1.05s ease-in-out infinite;
+}
+.islandWave b:nth-child(2) {
+  animation-delay: -0.74s;
+}
+.islandWave b:nth-child(3) {
+  animation-delay: -0.36s;
+}
+.islandWave b:nth-child(4) {
+  animation-delay: -0.58s;
+}
+#voiceIsland[data-state='preparing'] .islandOrb::before {
+  animation-duration: 8s;
+  opacity: 0.82;
+}
+#voiceIsland[data-state='preparing'] .islandWave b {
+  animation-duration: 1.55s;
+  opacity: 0.55;
+}
+#voiceIsland[data-state='processing'] .islandOrb::before {
+  animation-duration: 2.8s;
+}
+#voiceIsland[data-state='processing'] .islandWave b {
+  animation-duration: 0.72s;
+}
+#voiceIslandStop {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #f6f7f9;
+  color: #090a0c;
+  box-shadow:
+    inset 0 -1px 0 rgba(0, 0, 0, 0.14),
+    0 4px 12px rgba(0, 0, 0, 0.36);
+  transition:
+    transform 0.2s cubic-bezier(0.2, 1.45, 0.3, 1),
+    background-color 0.18s ease;
+}
+#voiceIslandStop:hover {
+  background: #ffffff;
+  transform: scale(1.07);
+}
+#voiceIslandStop:active {
+  transform: scale(0.92);
+}
+#voiceIslandStop:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+#voiceIslandStop i {
+  width: 14px;
+  height: 14px;
+}
+html[data-theme='glass'] body.desktop:not(.trial-floating) #voiceIsland {
+  position: relative;
+  top: auto;
+  left: auto;
+  translate: none;
+  z-index: 2;
+  margin: 0 auto;
+  width: min(348px, 100%);
+}
+html[data-theme='glass'] body.desktop:not(.trial-floating).voice-live #dock {
+  gap: 0 !important;
+  padding: 8px 10px 10px !important;
+}
+html[data-theme='glass'] body.desktop:not(.trial-floating).voice-live #dock > #panel,
+html[data-theme='glass'] body.desktop:not(.trial-floating).voice-live #dock > #feedback,
+html[data-theme='glass'] body.desktop:not(.trial-floating).voice-live #dock > #settings,
+html[data-theme='glass'] body.desktop:not(.trial-floating).voice-live #dock > #workflowsPanel,
+html[data-theme='glass'] body.desktop:not(.trial-floating).voice-live #dock > #ideas {
+  display: none !important;
+}
+@keyframes voiceIslandIn {
+  from {
+    opacity: 0;
+    scale: 0.86;
+    filter: blur(7px);
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    filter: blur(0);
+  }
+}
+@keyframes islandBlob {
+  0%,
+  100% {
+    border-radius: 56% 44% 52% 48% / 46% 55% 45% 54%;
+    transform: rotate(0deg) scale(1);
+  }
+  33% {
+    border-radius: 44% 56% 45% 55% / 54% 44% 56% 46%;
+    transform: rotate(9deg) scale(1.04, 0.97);
+  }
+  66% {
+    border-radius: 52% 48% 58% 42% / 43% 58% 42% 57%;
+    transform: rotate(-7deg) scale(0.97, 1.03);
+  }
+}
+@keyframes islandHalo {
+  0%,
+  100% {
+    opacity: 0.4;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.68;
+    transform: scale(1.08);
+  }
+}
+@keyframes islandBar {
+  0%,
+  100% {
+    height: 4px;
+    opacity: 0.55;
+  }
+  50% {
+    height: 13px;
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #voiceIsland,
+  .islandOrb::before,
+  .islandOrb::after,
+  .islandWave b {
+    animation: none !important;
+  }
+}

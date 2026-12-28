@@ -3,6 +3,29 @@ let microphone,
   deviceRun = 0
 const stopTracks = (s) => s?.getTracks().forEach((t) => t.stop())
 
+// AudioWorklet.addModule rejects file:// URLs under Electron's file loader.
+// Keep the processor source inline so microphone capture works in the packaged app.
+const MICROPHONE_WORKLET_SOURCE = `class Microphone extends AudioWorkletProcessor {
+  constructor() {
+    super()
+    this.buffer = new Float32Array(Math.floor(sampleRate / 100))
+    this.at = 0
+  }
+  process(inputs) {
+    const samples = inputs[0]?.[0]
+    if (samples)
+      for (const sample of samples) {
+        this.buffer[this.at++] = sample
+        if (this.at === this.buffer.length) {
+          this.port.postMessage(this.buffer)
+          this.at = 0
+        }
+      }
+    return true
+  }
+}
+registerProcessor('microphone', Microphone)`
+
 const BASE_AUDIO_CONSTRAINTS = {
   channelCount: 1,
   echoCancellation: true,
@@ -88,7 +111,17 @@ export async function openMic(rate, options = {}) {
   if (fallbackError) options?.onFallback?.(id, fallbackError)
   microphone = stream
   const context = (audioContext = new AudioContext({ sampleRate: rate }))
-  await context.audioWorklet.addModule(new URL('./audio-worklet.js', import.meta.url))
+  let moduleUrl = new URL('./audio-worklet.js', import.meta.url)
+  let objectUrl = ''
+  if (typeof Blob === 'function' && typeof URL.createObjectURL === 'function') {
+    objectUrl = URL.createObjectURL(new Blob([MICROPHONE_WORKLET_SOURCE], { type: 'application/javascript' }))
+    moduleUrl = objectUrl
+  }
+  try {
+    await context.audioWorklet.addModule(moduleUrl)
+  } finally {
+    if (objectUrl) URL.revokeObjectURL(objectUrl)
+  }
   if (run !== deviceRun) return
   const source = context.createMediaStreamSource(stream)
   const processor = new AudioWorkletNode(context, 'microphone', { numberOfOutputs: 1, channelCount: 1 })

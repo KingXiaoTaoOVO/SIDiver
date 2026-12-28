@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob:; worker-src 'self' blob:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>SIDiver</title>
   <link rel="stylesheet" href="./style.css">
 </head>
@@ -964,6 +964,14 @@
         <button id="pause" type="button" class="icon" title="暂停执行" hidden><i data-icon="pause"></i></button>
         <button id="stop" type="button" class="icon" title="停止当前动作" hidden><i data-icon="stop"></i><span id="stopLabel" hidden>停止</span></button>
       </form>
+    </div>
+    <div id="voiceIsland" role="status" aria-live="polite" hidden>
+      <span class="islandOrb" aria-hidden="true"><i data-icon="cursor"></i></span>
+      <span class="islandCopy">
+        <strong id="voiceIslandTitle">正在聆听…</strong>
+        <span class="islandWave" aria-hidden="true"><b></b><b></b><b></b><b></b></span>
+      </span>
+      <button id="voiceIslandStop" type="button" title="停止语音" aria-label="停止语音"><i data-icon="stop"></i></button>
     </div>
     <div id="ideas" class="studio">
       <button data-prompt="把配色换成日落"><i data-icon="sun"></i>换成日落</button>

@@ -475,6 +475,19 @@ function refresh() {
     audioPill.dataset.audio = audioKind
     audioPill.textContent = audioText
   }
+  const island = $('voiceIsland')
+  if (island) {
+    const islandOn = native && listeningNow && (cfg.desktop || $('launch').hidden)
+    const preparing = (micOn && !voiceReady) || pttState === 'arming' || globalPttState === 'starting'
+    const processing = pttState === 'committing' || globalPttState === 'committing'
+    if (island.hidden === islandOn) island.hidden = !islandOn
+    document.body.classList.toggle('voice-live', islandOn)
+    island.dataset.state = preparing ? 'preparing' : processing ? 'processing' : 'listening'
+    const islandLabel = t(preparing ? '正在准备语音…' : processing ? '处理语音…' : '正在聆听…').replace(/[…\s.]+$/u, '')
+    island.setAttribute('aria-label', islandLabel)
+    const islandTitle = $('voiceIslandTitle')
+    if (islandTitle) islandTitle.textContent = islandLabel
+  }
   if (compactVoice) {
     $('voiceStage').textContent = t('正在规划…')
     $('voiceStage').hidden = !!field.value
@@ -1917,7 +1930,7 @@ const pttController = createPttController({
 })
 
 async function listen() {
-  if (settingsOpen || !$('launch').hidden || $('mic').disabled || globalPttState !== 'idle') return
+  if (settingsOpen || (!cfg.desktop && !$('launch').hidden) || $('mic').disabled || globalPttState !== 'idle') return
   if (!native) return report('浏览器练习页只接收文字。桌面版支持本地中英语音输入。')
   if (micOn) return call('mic', false)
   if (!caps.voice) {
@@ -2056,7 +2069,7 @@ function event(op, data) {
       const pttId = data?.pttId
       const sampleRate = data?.sampleRate
       if (!native || !pttId || !sampleRate) break
-      if (settingsOpen || !$('launch').hidden || studio.active) {
+      if (settingsOpen || studio.active || (!cfg.desktop && !$('launch').hidden)) {
         void call('globalPttEvent', { action: 'cancel', pttId, reason: 'screen-unavailable' }).catch(() => {})
         break
       }
@@ -5540,6 +5553,20 @@ $('mic').onclick = () => {
     return
   }
   listen()
+}
+if ($('voiceIslandStop')) {
+  $('voiceIslandStop').onclick = () => {
+    if (globalPttState === 'starting' || globalPttState === 'holding') {
+      void call('globalPttEvent', { action: 'cancel', pttId: activeGlobalPttId, reason: 'voice-island' }).catch(() => {})
+      return
+    }
+    if (pttController.isActive()) {
+      void pttController.cancel('voice-island')
+      return
+    }
+    if (micOn) void call('mic', false)
+    else $('mic').click()
+  }
 }
 $('mic').addEventListener('pointerdown', (e) => {
   if (!native || voiceTriggerMode !== 'ptt' || e.button !== 0 || $('mic').disabled) return
