@@ -3,10 +3,19 @@ import { QwenRealtime } from './providers/qwen.mjs'
 import { tagLiveFrame } from '../landmarks.mjs'
 
 export const FASTEST_FRAME_INTERVAL_MS = 500
-const DEFAULT_FRAME_INTERVAL_MS = 1000
+export const DEFAULT_FRAME_INTERVAL_MS = 1000
+const FASTEST_TAG_OPTIONS = Object.freeze({ width: 1280, height: 720, quality: 82 })
 
 function isFastest(options) {
   return options?.liveSpeed === 'fastest'
+}
+
+export function liveFrameSettings(options) {
+  const fastest = isFastest(options)
+  return {
+    frameIntervalMs: fastest ? FASTEST_FRAME_INTERVAL_MS : DEFAULT_FRAME_INTERVAL_MS,
+    tagOptions: fastest ? FASTEST_TAG_OPTIONS : undefined,
+  }
 }
 
 export function liveOptions(config, options, nativeImage, capture) {
@@ -31,12 +40,12 @@ export function liveOptions(config, options, nativeImage, capture) {
   if (options.provider && options.provider !== 'gemini') throw Error('未知的实时模型')
   if (!config.geminiKey) throw Error('Gemini Live 需要先配置 Gemini API 密钥')
   if (!config.geminiLiveModel) throw Error('Gemini Live 模型名称无效')
+  const { frameIntervalMs, tagOptions } = liveFrameSettings(options)
   return {
     apiKey: config.geminiKey,
     model: config.geminiLiveModel,
-    frameIntervalMs: fastest ? FASTEST_FRAME_INTERVAL_MS : DEFAULT_FRAME_INTERVAL_MS,
-    tagFrame: (frame, id) =>
-      tagLiveFrame(nativeImage, frame, id, fastest ? { width: 1280, height: 720, quality: 82 } : undefined),
+    frameIntervalMs,
+    tagFrame: (frame, id) => tagLiveFrame(nativeImage, frame, id, tagOptions),
   }
 }
 

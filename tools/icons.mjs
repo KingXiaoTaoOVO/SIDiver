@@ -1,4 +1,4 @@
-// Render our vector logo at native sizes. For ICNS, run iconutil on the generated iconset on macOS.
+// Render our transparent cursor brand mark at native sizes for PNG, ICO and ICNS.
 import { chromium } from 'playwright-core'
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
 const dir = 'out/AppIcon.iconset'
@@ -42,3 +42,20 @@ win.forEach((n, i) => {
   offset += png.get(n).length
 })
 await writeFile('assets/icon.ico', Buffer.concat([header, ...win.map((n) => png.get(n))]))
+// ICNS stores the same PNG representations in big-endian typed chunks.
+const icnsTypes = [
+  ['icp4', 16], ['icp5', 32], ['icp6', 64], ['ic07', 128], ['ic08', 256],
+  ['ic09', 512], ['ic10', 1024], ['ic11', 32], ['ic12', 64], ['ic13', 256], ['ic14', 512],
+]
+const icnsChunks = icnsTypes.map(([type, n]) => {
+  const data = png.get(n)
+  const chunk = Buffer.alloc(8)
+  chunk.write(type, 0, 'ascii')
+  chunk.writeUInt32BE(data.length + 8, 4)
+  return Buffer.concat([chunk, data])
+})
+const icnsBody = Buffer.concat(icnsChunks)
+const icnsHeader = Buffer.alloc(8)
+icnsHeader.write('icns', 0, 'ascii')
+icnsHeader.writeUInt32BE(icnsBody.length + 8, 4)
+await writeFile('assets/icon.icns', Buffer.concat([icnsHeader, icnsBody]))

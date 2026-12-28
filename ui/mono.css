@@ -18,7 +18,7 @@
   height: 26px;
   display: block;
   flex: none;
-  border-radius: 7px;
+  border-radius: 0;
 }
 
 html[data-theme='glass'] {
@@ -106,8 +106,8 @@ html[data-theme='glass'] header .brand .brandMark {
   height: 26px;
   display: block;
   flex: none;
-  border-radius: 7px;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.24);
+  border-radius: 0;
+  box-shadow: none;
 }
 
 html[data-theme='glass'] header button {
@@ -966,7 +966,7 @@ html[data-theme='glass'] #moonStudio .mb-ticket button {
 
 /* ── Small layout refinements for the monochrome edition ─────────────── */
 html[data-theme='glass'] header .brand .brandMark {
-  border-radius: 7px;
+  border-radius: 0;
 }
 
 html[data-theme='glass'] .launchPath {
@@ -1011,7 +1011,7 @@ html[data-theme='glass'] header .brand {
 html[data-theme='glass'] header .brand .brandMark {
   width: 27px;
   height: 27px;
-  border-radius: 8px;
+  border-radius: 0;
 }
 
 html[data-theme='glass'] header .right {

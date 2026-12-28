@@ -2,6 +2,13 @@
 
 SIDiver 是面向 Windows 的本地优先桌面 AI 副驾驶。它以 **Valen-Team/open-skydive**（Apache-2.0，v0.6.5）为稳定底座，吸收 **MiniSkydive** 的跨会话电脑记忆思路与 **Freefall** 的隐私最小化原则，融合 **ybouane/liquidglass** 的液态玻璃渲染、**saadkamal/opensky** 的多语言快捷指令，以及 **ThinkFlowLab/openSkydive**、**UllrAI/OpenSkydive** 的单色克制设计语言，并把界面、安装包和运行身份统一为 SIDiver。
 
+## 1.9.10 透明背景鼠标箭头品牌图标
+
+- **去除圆形底色徽章**：`assets/icon.svg` 重绘为透明背景的黑色鼠标箭头，白色细描边保证在深色任务栏与暗色壁纸上依旧清晰，全面贴近 OpenAI Skydive 的灵动指针气质；同步重新生成 `assets/icon.png`、`assets/icon.ico`、`assets/icon.icns`（`tools/icons.mjs` 现已直接产出 ICNS）。
+- **全链路品牌一致**：Windows 安装包、开始菜单快捷方式、窗口/任务栏、系统托盘、macOS/Linux 图标全部使用新透明箭头；构建阶段通过 `resedit`（`tools/patch-exe.mjs`）把光标图标与 `SIDiver` 版本信息写入 `SIDiver.exe` 本身，不再沿用 Electron 默认文件图标。
+- **界面品牌标识同步**：顶栏 React `BrandMark`、运行时 `logo` 图标与图标容器统一改为透明鼠标箭头，并移除 `.brandMark` 的圆形阴影/底色样式，保持黑白极简。
+- **悬浮面板边框与细节打磨**：Windows 主窗口改用 `clearNativeWindowFrame` 关闭 DWM 系统圆角与描边并设置 `roundedCorners: false`，仅保留 CSS 自身圆角表面；同时收紧桌面面板顶栏/输入区层级与焦点态，实时画面循环改为自适应调度、复用未变化画面的视觉证据，并将极速档 1280×720 标记同步用于 OpenAI Realtime。
+
 ## 1.9.9 透明悬浮窗与灵动岛语音 HUD
 
 - **桌面悬浮窗透明外框修复**：主窗口 `BrowserWindow` 显式使用全透明背景 `#00000000` 并在圆角窗口策略后再次设置背景色，移除 Windows 合成阶段残留的半透明/白雾矩形外框，仅保留悬浮面板自身圆角与柔和阴影。

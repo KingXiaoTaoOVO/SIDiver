@@ -1,10 +1,10 @@
 // SIDiver monochrome line icon set — 24px grid, 1.7 stroke, round caps.
-// The brand mark (canopy + pilot dot) matches assets/icon.svg.
+// The brand mark is the transparent cursor arrow shared with assets/icon.svg.
 const paths = {
   back: '<path d="M14.5 5.5 8 12l6.5 6.5M8 12h11.5"/>',
   next: '<path d="m9.5 5.5 6.5 6.5-6.5 6.5"/>',
   logo:
-    '<path fill="currentColor" stroke="none" d="M3.2 12.1c2.7-4.4 7.3-6.6 12.1-5.9 3.5.5 6.1 2.6 7.5 6.1-2.6-1.4-4.9-.9-6.3 1.3-1.8-2.2-5.4-2.3-8.5-.4-1.7-1-3.3-1.4-4.8-1.1Z"/><circle cx="12.55" cy="16.35" r="1.55" fill="currentColor" stroke="none"/>',
+    '<path fill="currentColor" stroke="none" d="M4.4 3.3 20 11.5c.7.4.5 1.4-.3 1.5l-5.8.9-2.6 5.4c-.3.7-1.3.6-1.6-.1L4 4.6c-.2-.7.2-1.5.4-1.3Z"/>',
   display:
     '<rect x="3" y="4.5" width="18" height="12.5" rx="2.2"/><path d="M8.5 20.5h7M12 17v3.5"/>',
   ridge: '<path d="m2 19 7.2-12.4 4 6.8 2.3-3.4L21.5 19H2ZM7.6 11.4l2.6 1.7 1.7-2.5"/>',

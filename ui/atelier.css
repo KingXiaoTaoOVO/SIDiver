@@ -225,10 +225,8 @@ html[data-theme='glass'] header .brand .brandMark {
   height: 30px;
   display: block;
   flex: none;
-  border-radius: 50%;
-  box-shadow:
-    0 0 0 1px rgba(14, 15, 16, 0.1),
-    0 5px 12px -6px rgba(10, 13, 16, 0.5);
+  border-radius: 0;
+  box-shadow: none;
 }
 
 html[data-theme='glass'] .atlBrandWord {

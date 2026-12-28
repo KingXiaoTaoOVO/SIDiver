@@ -2,7 +2,7 @@
   "name": "sidiver",
   "productName": "SIDiver",
   "private": true,
-  "version": "1.9.9",
+  "version": "1.9.10",
   "license": "Apache-2.0",
   "description": "SIDiver — a local-first desktop AI copilot with voice, vision, full-duplex live control and privacy-hardened memory.",
   "type": "module",
@@ -54,6 +54,7 @@
     "electron": "45.7.0",
     "esbuild": "0.28.2",
     "playwright-core": "1.66.0",
-    "prettier": "3.10.3"
+    "prettier": "3.10.3",
+    "resedit": "^3.1.1"
   }
 }

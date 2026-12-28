@@ -21,9 +21,17 @@ function Glyph({ name, size = 18 }) {
 const BrandMark = React.memo(function BrandMark() {
   return (
     <svg className="brandMark" viewBox="0 0 64 64" aria-hidden="true">
-      <circle cx="32" cy="32" r="30" fill="#111110" />
-      <path d="M14 30c9.5 0 16.5-8 18-17 1.5 9 8.5 17 18 17" fill="none" stroke="#ffffff" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M32 13v33" fill="none" stroke="#ffffff" strokeWidth="2.4" strokeLinecap="round" />
+      <g transform="translate(-14 -9) scale(3.8)">
+        <path
+          d="M4.4 3.3 20 11.5c.7.4.5 1.4-.3 1.5l-5.8.9-2.6 5.4c-.3.7-1.3.6-1.6-.1L4 4.6c-.2-.7.2-1.5.4-1.3Z"
+          fill="#050607"
+          stroke="#ffffff"
+          strokeWidth="0.62"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+          paintOrder="stroke fill"
+        />
+      </g>
     </svg>
   )
 })

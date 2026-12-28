@@ -1,6 +1,6 @@
 import { realpathSync } from 'node:fs'
 import { createHash } from 'node:crypto'
-import { maintainWindowsPanel, preferRoundedWindowCorners, raiseWindowsPanel } from './windows.mjs'
+import { clearNativeWindowFrame, maintainWindowsPanel, raiseWindowsPanel } from './windows.mjs'
 import { createWindowsInputVerifier } from './windows-input-verifier.mjs'
 import { delay, isAxClick, visibleOnly } from '../src/actions.mjs'
 import { checkReplan, confirmListSelection, createActionAssessor, createLabelObserver, stepEvidence, decideSpeech, decisionReviewer, expectedEffect, routeSpeech } from './dual-brain.mjs'
@@ -8,7 +8,7 @@ import { buildDeciders, configureExecution, developmentDecisions } from './decis
 import { DuplexPreview } from './duplex-preview.mjs'
 import { AudioCoordinator, speechEvidence, SpeechTurns } from './duplex.mjs'
 import { applyPausedChoice, formatLiveState } from '../src/live-paused.mjs'
-import { LiveSession, liveOptions, LIVE_INPUT_SAMPLE_RATE, submitLiveProposal } from './live/index.mjs'
+import { LiveSession, liveFrameSettings, liveOptions, LIVE_INPUT_SAMPLE_RATE, submitLiveProposal } from './live/index.mjs'
 import {
   OpenAiRealtimeSession,
   normalizeOpenAiRealtimeModel,
@@ -258,7 +258,9 @@ let mic = false,
   sharedLive = null,
   openaiRealtime = null,
   liveFrameTimer = null,
+  liveFrameLoopGen = 0,
   liveFrameController = null,
+  lastLiveEvidence = null,
   mossFrameTimer = null,
   mossFrameController = null,
   mossFrameBackoffUntil = 0,
@@ -2340,12 +2342,14 @@ function liveRegionKey() {
 }
 
 function stopLiveFrameLoop() {
+  liveFrameLoopGen++
   if (liveFrameTimer) {
-    clearInterval(liveFrameTimer)
+    clearTimeout(liveFrameTimer)
     liveFrameTimer = null
   }
   liveFrameController?.abort()
   liveFrameController = null
+  lastLiveEvidence = null
 }
 
 function stopMossFrameLoop() {
@@ -2407,10 +2411,25 @@ async function captureLiveFrame(force = false) {
     const afterFocus = focusToken()
     if (controller.signal.aborted || activeLive() !== live || !live.ready || !live.screenSharing) return
     if (beforeFocus !== afterFocus || turnId !== live.turnId) return
-    const evidence = visualEvidence(electron.nativeImage, frame)
+    const displayId = control.display.id
+    const regionKey = liveRegionKey()
+    const frameHash = digest(frame)
+    let evidence
+    if (
+      lastLiveEvidence &&
+      lastLiveEvidence.hash === frameHash &&
+      lastLiveEvidence.displayId === displayId &&
+      lastLiveEvidence.regionKey === regionKey &&
+      lastLiveEvidence.focusToken === afterFocus
+    ) {
+      evidence = lastLiveEvidence.evidence
+    } else {
+      evidence = visualEvidence(electron.nativeImage, frame)
+      lastLiveEvidence = { hash: frameHash, displayId, regionKey, focusToken: afterFocus, evidence }
+    }
     return live.sendFrame(frame, {
-      displayId: control.display.id,
-      regionKey: liveRegionKey(),
+      displayId,
+      regionKey,
       focusToken: afterFocus,
       evidence,
       reliable: Boolean(evidence),
@@ -2428,11 +2447,27 @@ async function captureLiveFrame(force = false) {
 
 function startLiveFrameLoop() {
   stopLiveFrameLoop()
-  void captureLiveFrame(true)
-  liveFrameTimer = setInterval(() => {
-    void captureLiveFrame(false)
-  }, activeLive().frameIntervalMs)
-  liveFrameTimer.unref?.()
+  const gen = ++liveFrameLoopGen
+  const schedule = (delayMs) => {
+    if (gen !== liveFrameLoopGen || !activeLive()?.ready) return
+    liveFrameTimer = setTimeout(async () => {
+      if (gen !== liveFrameLoopGen) return
+      const live = activeLive()
+      if (!live?.ready || !live.screenSharing || !control) {
+        liveFrameTimer = null
+        return
+      }
+      const started = performance.now()
+      await captureLiveFrame(false)
+      const elapsed = performance.now() - started
+      schedule(Math.max(40, live.frameIntervalMs - elapsed))
+    }, delayMs)
+    liveFrameTimer.unref?.()
+  }
+  void captureLiveFrame(true).finally(() => {
+    const live = activeLive()
+    if (live?.ready) schedule(Math.max(40, live.frameIntervalMs))
+  })
 }
 
 async function planLiveProposal(task, signal) {
@@ -2565,13 +2600,15 @@ async function startLive(options = {}) {
       id: 'openai-realtime',
       stop: (reason) => stopLive(reason),
     })
+    const { frameIntervalMs, tagOptions } = liveFrameSettings(options)
     const live = (openaiRealtime = new OpenAiRealtimeSession(
       {
         apiKey,
         model,
         voice,
+        frameIntervalMs,
         inputSampleRate: LIVE_INPUT_SAMPLE_RATE,
-        tagFrame: (frame, id) => tagLiveFrame(electron.nativeImage, frame, id),
+        tagFrame: (frame, id) => tagLiveFrame(electron.nativeImage, frame, id, tagOptions),
       },
       {
         onState(status) {
@@ -2942,6 +2979,7 @@ function positionPanel(height, display = control?.display ?? screen.getPrimaryDi
   const width = Math.min(510, workArea.width)
   win.setAlwaysOnTop(true, 'floating')
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+  clearNativeWindowFrame(win)
   applyPanelBounds(
     win,
     {
@@ -4467,9 +4505,10 @@ else app.whenReady().then(async () => {
     backgroundColor: '#00000000',
     show: false,
     hasShadow: false,
+    roundedCorners: false,
     webPreferences: prefs('preload.cjs'),
   })
-  preferRoundedWindowCorners(win)
+  clearNativeWindowFrame(win)
   win.setBackgroundColor('#00000000')
   for (const eventName of ['maximize', 'unmaximize', 'restore', 'enter-full-screen', 'leave-full-screen', 'show']) {
     win.on(eventName, sendWindowState)

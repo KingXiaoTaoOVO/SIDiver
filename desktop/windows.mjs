@@ -545,10 +545,11 @@ export function openWindows({ screen }, display, api = user32(), now = () => per
   }
 }
 
-// Ask Windows 11 DWM to keep the frameless transparent window on the rounded
-// corner preference. CSS already clips the web surface to the same radius;
-// this keeps native hit-testing / shadow compositing consistent where supported.
-export function preferRoundedWindowCorners(win) {
+// Windows 11 DWM draws a system-rounded outer frame, 1px border ring, and drop
+// shadow around transparent frameless HWNDs when DWMWCP_ROUND is set, creating
+// an unwanted translucent box around our floating surface. Explicitly disable
+// both native rounding and the DWM border color so only our CSS surface renders.
+export function clearNativeWindowFrame(win) {
   if (process.platform !== 'win32') return false
   try {
     const handle = win?.getNativeWindowHandle?.()
@@ -558,10 +559,18 @@ export function preferRoundedWindowCorners(win) {
     const koffi = createRequire(import.meta.url)('koffi')
     const dwm = koffi.load('dwmapi.dll')
     const set = dwm.func('int32_t DwmSetWindowAttribute(uintptr_t, uint32_t, void *, uint32_t)')
-    const pref = Buffer.alloc(4)
-    pref.writeInt32LE(2, 0) // DWMWCP_ROUND
-    return set(hwnd, 33, pref, 4) === 0
+    const cornerPref = Buffer.alloc(4)
+    cornerPref.writeInt32LE(1, 0) // DWMWCP_DONOTROUND
+    const okCorner = set(hwnd, 33, cornerPref, 4) === 0 // DWMWA_WINDOW_CORNER_PREFERENCE
+    const borderColor = Buffer.alloc(4)
+    borderColor.writeUInt32LE(0xfffffffe, 0) // DWMWA_COLOR_NONE
+    const okBorder = set(hwnd, 34, borderColor, 4) === 0 // DWMWA_BORDER_COLOR
+    return okCorner || okBorder
   } catch {
     return false
   }
+}
+
+export function preferRoundedWindowCorners(win) {
+  return clearNativeWindowFrame(win)
 }

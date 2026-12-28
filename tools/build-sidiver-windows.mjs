@@ -20,6 +20,7 @@ import {
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { manifest, root, sha256, stageApp, verifyElectron } from './stage-app.mjs'
+import { patchWindowsExecutable } from './patch-exe.mjs'
 
 const version = manifest.version
 const base = `SIDiver-${version}-windows-x64`
@@ -157,6 +158,7 @@ async function main() {
     const exe = join(payload, 'SIDiver.exe')
     renameSync(electronExe, exe)
     const icon = join(root, 'assets/icon.ico')
+    patchWindowsExecutable(exe, { iconPath: icon, version })
     copyFileSync(icon, join(payload, 'icon.ico'))
     if (!zipOnly) copyFileSync(icon, join(work, 'icon.ico'))
     writeFileSync(

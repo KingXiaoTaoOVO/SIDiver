@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { action } from '../src/actions.mjs'
 import { executionSettings } from '../desktop/native-route.mjs'
-import { FASTEST_FRAME_INTERVAL_MS, liveOptions } from '../desktop/live/index.mjs'
+import { DEFAULT_FRAME_INTERVAL_MS, FASTEST_FRAME_INTERVAL_MS, liveFrameSettings, liveOptions } from '../desktop/live/index.mjs'
 import { qwenConfig } from '../desktop/live/config.mjs'
 import { isSummaryCommand, isUndoCommand, summarizeLastTask, undoDoneText } from '../src/quick-command.mjs'
 
@@ -45,6 +45,15 @@ test('live speed chooses a safe fastest cadence for Gemini and Qwen', () => {
   const geminiLive = { geminiKey: 'gem-key', geminiLiveModel: 'gemini-live-test' }
   assert.equal(liveOptions(geminiLive, {}, null, null).frameIntervalMs, 1000)
   assert.equal(liveOptions(geminiLive, { liveSpeed: 'fastest' }, null, null).frameIntervalMs, 500)
+  // Shared live frame settings cover OpenAI Realtime as well as Gemini Live.
+  assert.deepEqual(liveFrameSettings({ liveSpeed: 'default' }), {
+    frameIntervalMs: DEFAULT_FRAME_INTERVAL_MS,
+    tagOptions: undefined,
+  })
+  assert.deepEqual(liveFrameSettings({ liveSpeed: 'fastest' }), {
+    frameIntervalMs: FASTEST_FRAME_INTERVAL_MS,
+    tagOptions: { width: 1280, height: 720, quality: 82 },
+  })
   // Env-configured 2 FPS Qwen stays at 500 ms even in fastest mode.
   const fastQwen = qwenConfig({ DASHSCOPE_API_KEY: 'test-only', DASHSCOPE_WORKSPACE_ID: 'ws-123', LIVE_VIDEO_FPS: '2' })
   assert.equal(liveOptions({ qwenLive: fastQwen }, { provider: 'qwen', liveSpeed: 'fastest' }).frameIntervalMs, 500)
