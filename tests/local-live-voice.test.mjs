@@ -165,6 +165,123 @@ test('Local Live starts speculative planning during partial speech and reuses it
   await waitFor(() => states.at(-1)?.working === false)
 })
 
+test('Local Live commits a stable ready speculative plan before ASR final or VAD endpoint', async (t) => {
+  const plans = []
+  const entries = []
+  const { live, fake, protocol } = await connect(t, {
+    extra: {
+      speculative: true,
+      speculativeExec: true,
+      speculativeDelayMs: 10,
+      speculativeExecStableMs: 30,
+      finalCoalesceMs: 10,
+    },
+    plan: async (task) => {
+      plans.push(task)
+      return [{ name: 'click', x: 10, y: 20 }, { name: 'done', text: '已点击保存' }]
+    },
+    handlers: {
+      onProposeActions: async (entry) => {
+        entries.push(entry)
+        return { status: 'executed', executed: true, executedActions: entry.actions }
+      },
+    },
+  })
+  live.setMicActive(true)
+  protocol.pushPcm(sine(320))
+  fake.emit('点击保存按钮', false)
+  await waitFor(() => entries.length === 1, 1500)
+  assert.equal(plans.length, 1)
+  assert.equal(plans[0].speculative, true)
+  assert.equal(plans[0].goal, '点击保存按钮')
+  assert.equal(entries[0].actions[0].name, 'click')
+  assert.equal(protocol.vad.speechActive, true, 'must begin executing while the user is still in the utterance')
+  const epoch = protocol.taskEpoch
+  fake.emit('点击保存按钮', true)
+  await tick(120)
+  assert.equal(entries.length, 1, 'late final must not execute the same command twice')
+  assert.equal(plans.length, 1)
+  assert.equal(protocol.taskEpoch, epoch)
+})
+
+test('Local Live absorbs a spoken continuation during early execution and plans it with executed history', async (t) => {
+  let releaseFirst
+  const plans = []
+  const entries = []
+  const { live, fake, protocol } = await connect(t, {
+    extra: {
+      speculative: true,
+      speculativeExec: true,
+      speculativeDelayMs: 10,
+      speculativeExecStableMs: 25,
+      finalCoalesceMs: 10,
+    },
+    plan: async (task) => {
+      plans.push(task)
+      if (plans.length === 1) return [{ name: 'click', x: 10, y: 20 }, { name: 'done', text: '已点击保存' }]
+      return [{ name: 'done', text: '已确认' }]
+    },
+    handlers: {
+      onProposeActions: async (entry) => {
+        entries.push(entry)
+        if (entries.length === 1) await new Promise((resolve) => { releaseFirst = resolve })
+        return { status: 'executed', executed: true, executedActions: entry.actions }
+      },
+    },
+  })
+  live.setMicActive(true)
+  protocol.pushPcm(sine(320))
+  fake.emit('点击保存按钮', false)
+  await waitFor(() => entries.length === 1)
+  const epoch = protocol.taskEpoch
+  assert.equal(entries[0].abortController.signal.aborted, false)
+  fake.emit('点击保存按钮然后确认', false)
+  await tick(50)
+  fake.emit('点击保存按钮然后确认', true)
+  await tick(50)
+  assert.equal(entries.length, 1)
+  assert.equal(entries[0].abortController.signal.aborted, false, 'same-utterance continuation must not cancel early execution')
+  assert.equal(protocol.taskEpoch, epoch)
+  releaseFirst()
+  await waitFor(() => plans.length === 2)
+  assert.equal(plans[1].goal, '点击保存按钮然后确认')
+  assert.equal(plans[1].history.length, 1)
+  assert.equal(plans[1].history[0].name, 'click')
+  await waitFor(() => protocol.working === false)
+})
+
+test('Local Live executes the first clause of a ready prefix plan and plans the rest with history', async (t) => {
+  const plans = []
+  const entries = []
+  const { live, fake, protocol } = await connect(t, {
+    extra: { speculative: true, speculativeDelayMs: 10, finalCoalesceMs: 10 },
+    plan: async (task) => {
+      plans.push(task)
+      if (plans.length === 1) return [{ name: 'click', x: 10, y: 20 }, { name: 'done', text: '已点击保存' }]
+      return [{ name: 'done', text: '已确认' }]
+    },
+    handlers: {
+      onProposeActions: async (entry) => {
+        entries.push(entry)
+        return { status: 'executed', executed: true, executedActions: entry.actions }
+      },
+    },
+  })
+  live.setMicActive(true)
+  protocol.pushPcm(sine(240))
+  fake.emit('点击保存按钮', false)
+  await waitFor(() => plans.length === 1)
+  fake.emit('点击保存按钮然后确认', true)
+  protocol.pushPcm(new Float32Array(16000 * 0.6))
+  await waitFor(() => entries.length === 1)
+  assert.equal(entries[0].actions.length, 1, 'first clause must execute alone without its done marker')
+  assert.equal(entries[0].actions[0].name, 'click')
+  await waitFor(() => plans.length === 2)
+  assert.equal(plans[1].goal, '点击保存按钮然后确认')
+  assert.equal(plans[1].history.length, 1)
+  assert.equal(plans[1].history[0].name, 'click')
+})
+
 test('Local Live mic testing reports transcripts without planning or executing actions', async (t) => {
   const plans = []
   const micTests = []

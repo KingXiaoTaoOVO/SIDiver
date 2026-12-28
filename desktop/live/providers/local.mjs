@@ -133,6 +133,35 @@ function isInputAction(a) {
   return a && a.name !== 'done' && a.name !== 'wait' && a.name !== 'mark' && a.name !== 'clear' && a.name !== 'move'
 }
 
+function keySimilarity(a, b) {
+  const x = [...a]
+  const y = [...b]
+  if (!x.length || !y.length) return 0
+  let prev = new Uint16Array(y.length + 1)
+  let cur = new Uint16Array(y.length + 1)
+  for (let i = 1; i <= x.length; i++) {
+    for (let j = 1; j <= y.length; j++) {
+      cur[j] = x[i - 1] === y[j - 1] ? prev[j - 1] + 1 : Math.max(prev[j], cur[j - 1])
+    }
+    ;[prev, cur] = [cur, prev]
+    cur.fill(0)
+  }
+  return prev[y.length] / Math.min(x.length, y.length)
+}
+
+// A speculative plan for the first clause can be executed as soon as the user
+// starts the second clause ("点击保存按钮" -> "点击保存按钮然后确认"). The
+// remainder must begin with an explicit sequencing cue, never a correction or
+// unrelated wording.
+function isSequenceExtension(base, next) {
+  const a = cleanTranscript(base)
+  const b = cleanTranscript(next)
+  if (!a || !b || b.length <= a.length) return false
+  if (!b.toLowerCase().startsWith(a.toLowerCase())) return false
+  const tail = b.slice(a.length).replace(/^[\s,，。.!！?？、;；:：]+/, '')
+  return /^(?:然后|接着|随后|之后|并且|再(?:去|把|帮我|点击|打开|输入|确认|保存|关闭)?|and then\b|then\b|after that\b|finally\b)/i.test(tail)
+}
+
 export class LocalLiveSocket {
   constructor(_url, _options = {}) {
     this.readyState = 0
@@ -200,7 +229,9 @@ export class LocalLiveProtocol {
     asrPool,
     onStopCommand,
     speculative,
+    speculativeExec,
     speculativeDelayMs = 110,
+    speculativeExecStableMs = 220,
     finalCoalesceMs = 45,
     repairPauseMs = 1200,
     continuationMs = 420,
@@ -228,6 +259,11 @@ export class LocalLiveProtocol {
     // plans unless speculation is explicitly enabled. Real sessions enable it.
     this.speculative = speculative !== undefined ? Boolean(speculative) : !speechFactory
     this.speculativeDelayMs = Math.max(50, Number(speculativeDelayMs) || 220)
+    // Streaming commit: once a ready speculative plan is based on a stable,
+    // complete-looking partial, start executing without waiting for ASR final
+    // or the VAD endpoint. Off by default for synthetic/fake ASR factories.
+    this.speculativeExec = speculativeExec !== undefined ? Boolean(speculativeExec) : false
+    this.speculativeExecStableMs = Math.max(40, Math.min(800, Number(speculativeExecStableMs) || 220))
 
     this.micPrefs = normalizeMicPrefs(micPrefs || {})
     this.vad = new AdaptiveVad({
@@ -280,6 +316,9 @@ export class LocalLiveProtocol {
     this.specTimer = null
     this.specPlan = null
     this.specCount = 0
+    this.earlyTimer = null
+    this.earlyCommit = null
+    this.earlyFollowUp = null
   }
 
   get partialIdleMs() {
@@ -296,6 +335,13 @@ export class LocalLiveProtocol {
     try {
       this.live?.notifyActivity?.()
     } catch {}
+  }
+
+  #clearEarlyState() {
+    clearTimeout(this.earlyTimer)
+    this.earlyTimer = null
+    this.earlyCommit = null
+    this.earlyFollowUp = null
   }
 
   validateBatch(actions) {
@@ -317,6 +363,7 @@ export class LocalLiveProtocol {
     if (next === this.micTesting) return this.micTesting
     this.micTesting = next
     this.#clearUtteranceTimers()
+    this.#clearEarlyState()
     this.utteranceParts = []
     this.currentPartial = ''
     this.#abortSpeculative()
@@ -401,6 +448,7 @@ export class LocalLiveProtocol {
     this.ttsController = null
     this.#abortSpeculative()
     this.#clearUtteranceTimers()
+    this.#clearEarlyState()
     this.utteranceParts = []
     this.currentPartial = ''
     this.planning = false
@@ -538,6 +586,84 @@ export class LocalLiveProtocol {
     return this.echo.isEcho(clean, { activeTts })
   }
 
+  // Streaming commit relations are only meaningful for the currently committed
+  // utterance or its immediate post-action continuation window.
+  #earlyRelation(text, { strongOnly = false } = {}) {
+    const commit = this.earlyCommit
+    const follow = this.earlyFollowUp
+    if (!commit && !follow) return null
+    const base = commit?.latest || commit?.goal || follow?.latest || follow?.goal || ''
+    const kb = normalizeGoalKey(base)
+    const ki = normalizeGoalKey(text)
+    if (!kb || !ki) return null
+    if (ki === kb) return { kind: 'same', combined: base }
+    if (ki.startsWith(kb)) return { kind: 'extend', combined: cleanTranscript(text) }
+    if (kb.startsWith(ki) && ki.length >= Math.max(2, kb.length - 2)) return { kind: 'shrink', combined: base }
+    const trimmed = cleanTranscript(text).trim()
+    if (/^(?:然后|接着|随后|之后|并且|再(?![见])(?:去|把|帮我|点击|打开|输入|确认|保存|关闭)?|and then\b|then\b|after that\b|finally\b)/i.test(trimmed)) {
+      return { kind: 'tail', combined: joinUtteranceParts([base, trimmed]) }
+    }
+    if (strongOnly) return null
+    // ASR sometimes revises a character in the same sentence after the early
+    // commit. Never treat a correction / cancellation / new short command as
+    // a continuation.
+    if (!/(?:不对|不是|错了|错了|取消|算了|不要|别|停|改|换|不)/.test(trimmed) && keySimilarity(kb, ki) >= 0.78) {
+      return { kind: 'revise', combined: trimmed }
+    }
+    return null
+  }
+
+  #acceptEarlyPartial(rel, clean) {
+    const commit = this.earlyCommit
+    const follow = this.earlyFollowUp
+    const combined = rel.combined
+    if (commit) {
+      commit.latest = combined
+      this.lastPartial = clean
+      this.lastPartialAt = Date.now()
+      this.currentPartial = combined
+      if (this.currentCall || this.planning || this.busy) this.goal = combined
+      this.#pushTranscript(combined, false)
+      return
+    }
+    if (follow) {
+      follow.latest = combined
+      this.lastPartial = clean
+      this.lastPartialAt = Date.now()
+      this.currentPartial = combined
+      this.#pushTranscript(combined, false)
+    }
+  }
+
+  #acceptEarlyFinal(rel) {
+    const commit = this.earlyCommit
+    const follow = this.earlyFollowUp
+    const combined = rel.combined
+    this.currentPartial = ''
+    clearTimeout(this.partialIdleTimer)
+    this.partialIdleTimer = null
+    clearTimeout(this.dispatchTimer)
+    this.dispatchTimer = null
+    clearTimeout(this.earlyTimer)
+    this.earlyTimer = null
+    this.includePartialOnDispatch = false
+    this.utteranceParts = []
+    if (commit) {
+      commit.latest = combined
+      commit.finalExtended = true
+      if (this.currentCall || this.planning || this.busy) this.goal = combined
+      this.#pushTranscript(combined, true)
+      return
+    }
+    if (follow) {
+      follow.latest = combined
+      const history = follow.history.slice()
+      this.earlyFollowUp = null
+      this.#pushTranscript(combined, true)
+      this.#handleUtterance(combined, { history, steps: history.length })
+    }
+  }
+
   #onSpeech(text, final) {
     if (this.closed) return
     const now = Date.now()
@@ -565,10 +691,34 @@ export class LocalLiveProtocol {
       return
     }
 
-    // Drop TTS acoustic self-echo (neither triggers barge-in nor executes).
-    if (this.#isEchoText(clean)) return
-
     if (!final) {
+      // Same-utterance continuation / ASR revision after an early streaming
+      // commit must not barge-in or restart the action that just started.
+      // Strong relations are checked before echo filtering because the user
+      // may still be saying the committed prefix while TTS acknowledges it.
+      const strong = this.#earlyRelation(clean, { strongOnly: true })
+      if (strong) {
+        if (strong.kind === 'same' || strong.kind === 'shrink') return
+        this.#acceptEarlyPartial(strong, clean)
+        return
+      }
+      // Drop TTS acoustic self-echo (neither triggers barge-in nor executes).
+      if (this.#isEchoText(clean)) return
+      const early = this.earlyCommit || this.earlyFollowUp
+      if (early) {
+        if (clean.length < 2) return
+        const fuzzy = this.#earlyRelation(clean)
+        if (fuzzy) {
+          if (fuzzy.kind === 'same' || fuzzy.kind === 'shrink') return
+          this.#acceptEarlyPartial(fuzzy, clean)
+          return
+        }
+        // A genuinely different phrase or correction: cancel the early turn
+        // and let the normal barge-in / replacement path handle it.
+        this.#clearEarlyState()
+        this.currentPartial = ''
+        this.utteranceParts = []
+      }
       if (clean === this.lastPartial && now - this.lastPartialAt < 100) return
       // A fresh non-echo partial while a previous turn is still planning means
       // the user is talking over it — abort the stale turn promptly.
@@ -580,10 +730,55 @@ export class LocalLiveProtocol {
       this.lastPartial = clean
       this.lastPartialAt = now
       this.currentPartial = clean
-      this.#pushTranscript(joinUtteranceParts([...this.utteranceParts, clean]), false)
+      const partialText = joinUtteranceParts([...this.utteranceParts, clean])
+      this.#pushTranscript(partialText, false)
       this.#kickPartialIdle()
-      if (this.speculative) this.#scheduleSpeculative(joinUtteranceParts([...this.utteranceParts, clean]))
+      if (this.speculative) this.#scheduleSpeculative(partialText)
+      this.#scheduleEarlyCommit()
       return
+    }
+
+    // Early-committed turn: absorb its final. Same text is already executing;
+    // an extended goal ("然后确认") is queued for the next step or a follow-up
+    // turn carrying the already-executed action history.
+    const strongFinal = this.#earlyRelation(clean, { strongOnly: true })
+    if (strongFinal) {
+      if (strongFinal.kind === 'same' || strongFinal.kind === 'shrink') {
+        // Partials already extended the committed goal; this final confirms
+        // that extension. If the first action already finished, start the
+        // follow-up turn now with its history. Otherwise mark the extension
+        // final so #afterToolOutcome continues immediately once it completes.
+        if (this.earlyFollowUp) {
+          const follow = this.earlyFollowUp
+          if (normalizeGoalKey(follow.latest) !== normalizeGoalKey(follow.goal)) {
+            this.lastFinal = clean
+            this.lastFinalAt = now
+            this.#acceptEarlyFinal({ kind: 'same', combined: follow.latest })
+            return
+          }
+        }
+        if (this.earlyCommit && strongFinal.kind === 'same') this.earlyCommit.finalExtended = true
+        this.currentPartial = ''
+        clearTimeout(this.partialIdleTimer)
+        this.partialIdleTimer = null
+        this.#pushTranscript(strongFinal.combined, true)
+        return
+      }
+      this.lastFinal = clean
+      this.lastFinalAt = now
+      this.#acceptEarlyFinal(strongFinal)
+      return
+    }
+    if (this.#isEchoText(clean)) return
+    if (this.earlyCommit || this.earlyFollowUp) {
+      const late = this.#earlyRelation(clean)
+      if (late && late.kind !== 'same' && late.kind !== 'shrink') {
+        this.lastFinal = clean
+        this.lastFinalAt = now
+        this.#acceptEarlyFinal(late)
+        return
+      }
+      this.#clearEarlyState()
     }
 
     if (clean === this.lastFinal && now - this.lastFinalAt < 500) return
@@ -603,7 +798,15 @@ export class LocalLiveProtocol {
     }
 
     if (this.utteranceParts.at(-1) !== clean) this.utteranceParts.push(clean)
-    this.#pushTranscript(joinUtteranceParts(this.utteranceParts), true)
+    const finalText = joinUtteranceParts(this.utteranceParts)
+    this.#pushTranscript(finalText, true)
+    // Receive-immediately execution: when a ready speculative plan already
+    // matches this stable final, commit it now instead of waiting for the VAD
+    // hangover, worker drain or coalescing timer.
+    if (this.speculativeExec && this.#canEarlyCommit(finalText)) {
+      this.#commitEarly(finalText)
+      return
+    }
     // A clause final can arrive while the user is already speaking the next
     // clause ("点击保存按钮，然后确认"). Hold it until the next VAD endpoint so
     // both clauses are planned as one utterance.
@@ -620,9 +823,92 @@ export class LocalLiveProtocol {
     this.partialIdleTimer.unref?.()
   }
 
+  #canEarlyCommit(text) {
+    if (!this.speculativeExec || this.closed || this.micTesting) return false
+    if (this.planning || this.currentCall || this.busy || this.earlyCommit) return false
+    if (!this.live?.ready || !this.live?.screenSharing) return false
+    const spec = this.specPlan
+    if (!spec || !spec.actions?.length) return false
+    if (Date.now() - spec.at > 12_000) return false
+    if (!text || text.length < 2 || isNoiseTranscript(text)) return false
+    if (unfinished(text) || amendSpeech(text).pending || localControl(text)) return false
+    if (isSequenceExtension(spec.goal, text)) return false
+    if (!goalsMatch(spec.goal, text)) return false
+    if (!isLocalLiveSequence(spec.actions)) return false
+    if (!spec.actions.some(isInputAction)) return false
+    return true
+  }
+
+  #scheduleEarlyCommit() {
+    clearTimeout(this.earlyTimer)
+    this.earlyTimer = null
+    if (!this.speculativeExec || this.closed || this.micTesting) return
+    if (this.planning || this.currentCall || this.busy || this.earlyCommit) return
+    const text = joinUtteranceParts([...this.utteranceParts, this.currentPartial])
+    if (!this.#canEarlyCommit(text)) return
+    const alreadyStable = Date.now() - this.lastPartialAt
+    const wait = Math.max(0, this.speculativeExecStableMs - alreadyStable)
+    this.earlyTimer = setTimeout(() => {
+      this.earlyTimer = null
+      if (this.closed || this.micTesting || this.planning || this.currentCall || this.busy || this.earlyCommit) return
+      const current = joinUtteranceParts([...this.utteranceParts, this.currentPartial])
+      if (current !== text) {
+        this.#scheduleEarlyCommit()
+        return
+      }
+      if (!this.#canEarlyCommit(current)) return
+      if (Date.now() - this.lastPartialAt < this.speculativeExecStableMs - 15) {
+        this.#scheduleEarlyCommit()
+        return
+      }
+      this.#commitEarly(current)
+    }, wait)
+    this.earlyTimer.unref?.()
+  }
+
+  #commitEarly(text) {
+    if (!this.#canEarlyCommit(text)) return false
+    this.earlyCommit = { goal: text, latest: text, at: Date.now() }
+    clearTimeout(this.earlyTimer)
+    this.earlyTimer = null
+    clearTimeout(this.partialIdleTimer)
+    this.partialIdleTimer = null
+    clearTimeout(this.dispatchTimer)
+    this.dispatchTimer = null
+    clearTimeout(this.specTimer)
+    this.specTimer = null
+    this.includePartialOnDispatch = false
+    this.utteranceParts = []
+    this.currentPartial = ''
+    this.lastPartial = ''
+    this.#handleUtterance(text, { keepEarly: true })
+    return true
+  }
+
   #onVadUtteranceEnd() {
     if (this.closed || this.micTesting) return
     if (!this.utteranceParts.length && !this.currentPartial) return
+    // Silence endpoint reached with a ready speculative plan for the stable
+    // partial: execute immediately. Skip softDrain/final coalescing because
+    // the speculative plan already fixes the text and frame; any late worker
+    // final is absorbed as a duplicate continuation.
+    if (this.speculativeExec && this.currentPartial) {
+      const readyText = joinUtteranceParts([...this.utteranceParts, this.currentPartial])
+      if (this.#canEarlyCommit(readyText)) {
+        this.#commitEarly(readyText)
+        return
+      }
+    }
+    // Already executing the only clause of this utterance: still finalize the
+    // recognizer stream so the next utterance starts from a clean generation,
+    // but never dispatch the duplicate final.
+    if (!this.utteranceParts.length && !this.currentPartial && (this.earlyCommit || this.earlyFollowUp)) {
+      try {
+        if (typeof this.speech?.softDrain === 'function') void this.speech.softDrain()
+        else this.speech?.flush?.()
+      } catch {}
+      return
+    }
     const epoch = this.taskEpoch
     const finalAt = this.lastFinalAt
     const partialAt = this.currentPartial
@@ -661,6 +947,8 @@ export class LocalLiveProtocol {
     this.partialIdleTimer = null
     clearTimeout(this.specTimer)
     this.specTimer = null
+    clearTimeout(this.earlyTimer)
+    this.earlyTimer = null
     this.includePartialOnDispatch = false
     this.repairWaiting = false
     this.continuedOnce = false
@@ -685,6 +973,19 @@ export class LocalLiveProtocol {
     if (!text || isNoiseTranscript(text)) {
       this.utteranceParts = []
       return
+    }
+    if (this.earlyCommit || this.earlyFollowUp) {
+      const rel = this.#earlyRelation(text)
+      if (rel) {
+        if (rel.kind === 'same' || rel.kind === 'shrink') {
+          this.currentPartial = ''
+          this.utteranceParts = []
+          return
+        }
+        this.#acceptEarlyFinal(rel)
+        return
+      }
+      this.#clearEarlyState()
     }
     const amended = amendSpeech(text)
     if (amended.pending && this.repairPauseMs > 0) {
@@ -724,25 +1025,22 @@ export class LocalLiveProtocol {
     // A ready plan already covers a short suffix of growth: keep its pinned
     // frame alive and reuse it instead of racing another vision request.
     const ready = this.specPlan
-    if (ready?.goal && partialText.startsWith(ready.goal)) {
-      const grown = partialText.length - ready.goal.length
-      if (grown >= 0 && grown < 3) {
-        this.#holdSpecFrame()
-        return
-      }
+    if (ready?.goal && goalsMatch(ready.goal, partialText) && (partialText.startsWith(ready.goal) || ready.goal.startsWith(partialText))) {
+      this.#holdSpecFrame()
+      return
     }
     if (this.speculating) {
       const spec = this.specGoal
-      if (spec && (goalsMatch(spec, partialText) || partialText.startsWith(spec) || spec.startsWith(partialText))) {
+      if (spec && (goalsMatch(spec, partialText) || partialText.startsWith(spec))) {
         const grown = partialText.length - spec.length
-        if (spec.startsWith(partialText) || (partialText.startsWith(spec) && grown <= 2)) return
+        if (spec.startsWith(partialText) || (partialText.startsWith(spec) && grown <= 4)) return
       }
       // The partial grew or changed while a speculative call was in flight:
       // cancel the stale request but keep any previous ready plan as a fallback
       // in case the final arrives before the refreshed call finishes.
       this.#abortSpeculative({ preservePlan: true })
     }
-    if (this.specCount >= 3) return
+    if (this.specCount >= 4) return
     this.pendingSpecText = partialText
     if (this.specTimer) return
     // Do not reset this timer on every incoming partial. Streaming ASR emits a
@@ -788,7 +1086,7 @@ export class LocalLiveProtocol {
   async #startSpeculative(text) {
     if (this.closed || !this.live?.ready || !this.live.screenSharing || !text) return
     if (this.planning || this.currentCall || this.micTesting || this.busy) return
-    if (this.specCount >= 3) return
+    if (this.specCount >= 4) return
     const frame = this.#frame()
     if (!frame) return
     this.specCount += 1
@@ -828,10 +1126,11 @@ export class LocalLiveProtocol {
         this.freezeFrames = false
       }
       this.#notifyActivity()
+      this.#scheduleEarlyCommit()
     }
   }
 
-  #handleUtterance(text) {
+  #handleUtterance(text, { keepEarly = false, history = null, steps = 0 } = {}) {
     if (this.closed) return
     if (isStopUtterance(text)) {
       this.#executeStop()
@@ -846,12 +1145,13 @@ export class LocalLiveProtocol {
     if (this.live?.speaking || this.planning || this.currentCall) {
       this.#bargeInLive('barge_in')
     }
+    if (!keepEarly) this.#clearEarlyState()
     this.taskEpoch += 1
     this.runController?.abort()
     this.runController = null
     this.goal = text
-    this.history = []
-    this.steps = 0
+    this.history = Array.isArray(history) ? history.map((action) => ({ ...action })) : []
+    this.steps = Math.max(0, Number(steps) || 0)
     this.staleRetries = 0
     this.busy = true
     this.#notifyActivity()
@@ -861,24 +1161,36 @@ export class LocalLiveProtocol {
     const spec = this.specPlan
     this.#abortSpeculative()
     this.specCount = 0
-    if (spec && this.steps === 0 && goalsMatch(spec.goal, text) && Date.now() - spec.at < 12_000) {
+    if (spec && this.history.length === 0 && Date.now() - spec.at < 12_000) {
       const ctx = this.live?.frameContext
       const maxAge = Number(this.live?.maxFrameAgeMs) || 5_000
       const freshEnough = ctx && ctx.reliable && ctx.frameId === spec.frameId && Date.now() - ctx.capturedAt <= maxAge - 300
-      if (freshEnough && spec.actions.some(isInputAction) && isLocalLiveSequence(spec.actions)) {
+      const sequence = isSequenceExtension(spec.goal, text)
+      const exact = !sequence && goalsMatch(spec.goal, text) && spec.actions.some(isInputAction) && isLocalLiveSequence(spec.actions)
+      const prefixStep = sequence
+        ? spec.actions.filter((action) => action?.name !== 'done')
+        : null
+      const prefix = prefixStep?.length && prefixStep.some(isInputAction) && isLocalLiveSequence(prefixStep)
+      if (freshEnough && (exact || prefix)) {
         const epoch = this.taskEpoch
         if (!this.live?.screenSharing) {
           void this.#respond(epoch, '请先开启共享画面，然后再说一次指令。')
           return
         }
         this.freezeFrames = true
-        const nonDone = spec.actions.filter((a) => a?.name !== 'done')
-        const last = spec.actions.at(-1)
-        const includesDone = last?.name === 'done'
-        this.#emitToolCall(epoch, { frameId: spec.frameId }, spec.actions, {
-          doneText: includesDone ? last?.text : '',
-          nonDoneCount: nonDone.length,
-        })
+        if (exact) {
+          const nonDone = spec.actions.filter((a) => a?.name !== 'done')
+          const last = spec.actions.at(-1)
+          const includesDone = last?.name === 'done'
+          this.#emitToolCall(epoch, { frameId: spec.frameId }, spec.actions, {
+            doneText: includesDone ? last?.text : '',
+            nonDoneCount: nonDone.length,
+          })
+        } else {
+          // Execute the first clause now; the next plan step receives the full
+          // compound instruction plus the already-executed action history.
+          this.#emitToolCall(epoch, { frameId: spec.frameId }, prefixStep, { nonDoneCount: prefixStep.length })
+        }
         return
       }
     }
@@ -1074,6 +1386,26 @@ export class LocalLiveProtocol {
         : planned.slice(0, returned.length)
       for (const action of executed) this.history.push({ ...action })
       if (call.includesDone) {
+        if (this.earlyCommit) {
+          const early = this.earlyCommit
+          const history = executed.map((action) => ({ ...action }))
+          // The user finished a second clause while the first action was still
+          // executing. Continue immediately with the full goal and the
+          // already-executed action history instead of waiting for another
+          // final transcript that will never arrive.
+          if (early.finalExtended && normalizeGoalKey(early.latest) !== normalizeGoalKey(early.goal)) {
+            this.earlyCommit = null
+            this.earlyFollowUp = null
+            this.#handleUtterance(early.latest, { history, steps: history.length })
+            return
+          }
+          this.earlyFollowUp = {
+            goal: early.goal,
+            latest: early.latest,
+            history,
+            at: Date.now(),
+          }
+        }
         await this.#respond(epoch, doneSpeech(call.doneText))
         return
       }
@@ -1113,6 +1445,9 @@ export class LocalLiveProtocol {
 
   async #respond(epoch, rawText) {
     if (this.closed || epoch !== this.taskEpoch) return
+    this.earlyCommit = null
+    clearTimeout(this.earlyTimer)
+    this.earlyTimer = null
     this.planning = false
     this.currentCall = null
     this.busy = false

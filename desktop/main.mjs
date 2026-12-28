@@ -2764,6 +2764,13 @@ async function startLive(options = {}) {
         },
         plan,
         micPrefs: liveMicPrefs,
+        // Start acting as soon as a stable, complete-looking partial already
+        // has a ready speculative plan; never wait for ASR final or VAD tail.
+        speculative: true,
+        speculativeExec: true,
+        speculativeDelayMs: 70,
+        speculativeExecStableMs: 200,
+        finalCoalesceMs: 20,
         onStopCommand: () => {
           if (session.task) session.stop(undefined, 'voice-stop')
         },
