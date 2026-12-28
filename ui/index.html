@@ -941,11 +941,16 @@
         <span id="panelPolicyBadge" class="statusPill" data-policy="always" hidden></span>
         <span id="panelAudioState" class="statusPill audioPill" role="status" aria-live="polite" hidden></span>
         <button id="panelBrain" title="切换执行模式" hidden></button>
-        <select id="panelPolicy" title="审批档位" aria-label="审批档位" data-policy="smart" hidden>
-          <option value="always">每次询问</option>
-          <option value="smart">智能</option>
-          <option value="turbo">Turbo（自动发送）</option>
-        </select>
+        <span class="policyPicker" hidden>
+          <select id="panelPolicy" title="审批档位" aria-label="审批档位" data-policy="smart" hidden tabindex="-1" aria-hidden="true">
+            <option value="always">每次询问</option>
+            <option value="smart">智能</option>
+            <option value="turbo">Turbo（自动发送）</option>
+          </select>
+          <button type="button" class="policyTrigger" aria-haspopup="listbox" aria-expanded="false" title="审批档位">
+            <span class="policyLabel">智能</span>
+          </button>
+        </span>
         <button id="panelLive" title="实时语音状态" hidden></button>
         <button id="panelWorkflows" type="button" title="工作流"><i data-icon="list"></i></button>
         <button id="erase" title="清除标注"><i data-icon="eraser"></i></button>
@@ -962,7 +967,7 @@
         </button>
         <button id="submit" type="submit" class="icon" title="执行指令"><i data-icon="up"></i></button>
         <button id="pause" type="button" class="icon" title="暂停执行" hidden><i data-icon="pause"></i></button>
-        <button id="stop" type="button" class="icon" title="停止当前动作" hidden><i data-icon="stop"></i><span id="stopLabel" hidden>停止</span></button>
+        <button id="stop" type="button" class="icon" title="停止当前动作" aria-label="停止当前动作" hidden><i data-icon="stop"></i><span id="stopLabel" hidden>停止</span></button>
       </form>
     </div>
     <div id="voiceIsland" role="status" aria-live="polite" hidden>

@@ -3946,12 +3946,17 @@ function register() {
           if ((control || standby) && Number.isFinite(data)) {
             const area = (control?.display ?? screen.getPrimaryDisplay()).workArea
             const bounds = win.getBounds()
+            // Keep the logical panel width instead of feeding the Windows
+            // frameless shadow-inflated getBounds().width back into setBounds,
+            // which widened the window by a few pixels on every layout pass.
+            const width = Math.min(510, area.width)
             const height = Math.min(area.height, Math.max(82, Math.ceil(data)))
             if (height !== bounds.height) {
               applyPanelBounds(win, {
-                ...bounds,
-                height,
+                x: bounds.x,
                 y: Math.min(bounds.y, area.y + area.height - height),
+                width,
+                height,
               })
               refreshPanelOrder()
             }

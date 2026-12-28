@@ -900,12 +900,184 @@ function clearAxDockReservation() {
   $('feedback').style.maxHeight = ''
 }
 
+// Last measured height for the compact floating panel, mirrored by the
+// in-page approval dropdown below.
+let pickerExtraHeight = 0
+
 async function syncDesktopLayout() {
   if (!native || !cfg.desktop || !$('launch').hidden) return
-  const h =
+  const base =
     axReservedHeight && !settingsOpen ? Math.max(axReservedHeight, $('dock').offsetHeight) : $('dock').offsetHeight
-  await call('layout', h).catch(() => {})
+  await call('layout', base + pickerExtraHeight).catch(() => {})
 }
+
+// The desktop panel is a tiny transparent window (~128px tall). A native
+// select picker cannot fit in that viewport and gets clipped/overlapped by the
+// composer. Use a body-level, fully styled listbox and temporarily grow the
+// window just enough to show the complete menu; shrink it back on close.
+function installPolicyPicker() {
+  const sel = $('panelPolicy')
+  const wrap = sel?.closest('.policyPicker')
+  const btn = wrap?.querySelector('.policyTrigger')
+  const label = wrap?.querySelector('.policyLabel')
+  if (!sel || !wrap || !btn || !label) return
+
+  const menu = document.createElement('div')
+  menu.id = 'panelPolicyMenu'
+  menu.className = 'policyMenu'
+  menu.hidden = true
+  menu.setAttribute('role', 'listbox')
+  menu.setAttribute('aria-label', sel.getAttribute('aria-label') || '审批档位')
+  document.body.append(menu)
+
+  let menuOpen = false
+  let expandToken = 0
+
+  const options = () => [...menu.querySelectorAll('.policyOption')]
+
+  function renderOptions() {
+    const frag = document.createDocumentFragment()
+    for (const opt of sel.options) {
+      const item = document.createElement('button')
+      item.type = 'button'
+      item.className = 'policyOption'
+      item.setAttribute('role', 'option')
+      item.dataset.value = opt.value
+      item.setAttribute('aria-selected', String(opt.value === sel.value))
+      item.disabled = !!(opt.disabled || opt.hidden)
+      item.textContent = opt.textContent
+      item.addEventListener('click', () => choose(opt.value))
+      frag.append(item)
+    }
+    menu.replaceChildren(frag)
+  }
+
+  function sync() {
+    const hidden = sel.hidden
+    wrap.hidden = hidden
+    if (hidden && menuOpen) closeMenu(false)
+    const current = sel.options[sel.selectedIndex]
+    const text = current ? current.textContent : ''
+    if (label.textContent !== text) label.textContent = text
+    const title = sel.title || sel.getAttribute('aria-label') || '审批档位'
+    btn.title = title
+    btn.setAttribute('aria-label', `${title}：${text}`)
+    if (menuOpen) renderOptions()
+  }
+
+  function placeMenu() {
+    const rect = btn.getBoundingClientRect()
+    const width = menu.offsetWidth
+    const left = Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - width - 8))
+    menu.style.left = `${Math.round(left)}px`
+    menu.style.top = `${Math.round(rect.bottom + 7)}px`
+    menu.style.transformOrigin = `${Math.round(Math.max(14, rect.left - left + 14))}px top`
+  }
+
+  async function openMenu() {
+    if (menuOpen || btn.hidden || wrap.hidden) return
+    menuOpen = true
+    const token = ++expandToken
+    renderOptions()
+    menu.classList.remove('isOpen')
+    menu.style.visibility = 'hidden'
+    menu.hidden = false
+    const menuHeight = menu.offsetHeight
+    const rect = btn.getBoundingClientRect()
+    const needed = Math.ceil(rect.bottom + 7 + menuHeight + 14)
+    const dockHeight = $('dock').offsetHeight
+    pickerExtraHeight = Math.max(0, Math.min(300, needed - dockHeight))
+    if (pickerExtraHeight > 0) await syncDesktopLayout()
+    if (!menuOpen || token !== expandToken) return
+    placeMenu()
+    menu.style.visibility = ''
+    btn.setAttribute('aria-expanded', 'true')
+    requestAnimationFrame(() => {
+      if (menuOpen) menu.classList.add('isOpen')
+    })
+    const selected = menu.querySelector('[aria-selected="true"]:not(:disabled)') || options().find((item) => !item.disabled)
+    selected?.focus({ preventScroll: true })
+  }
+
+  function closeMenu(restoreFocus) {
+    if (!menuOpen) return
+    menuOpen = false
+    expandToken++
+    menu.classList.remove('isOpen')
+    menu.hidden = true
+    btn.setAttribute('aria-expanded', 'false')
+    if (restoreFocus) btn.focus({ preventScroll: true })
+    if (pickerExtraHeight) {
+      pickerExtraHeight = 0
+      void syncDesktopLayout()
+    }
+  }
+
+  function choose(value) {
+    const changed = sel.value !== value
+    if (changed) {
+      sel.value = value
+      sel.dispatchEvent(new Event('change', { bubbles: true }))
+    }
+    closeMenu(true)
+  }
+
+  btn.addEventListener('click', () => {
+    if (menuOpen) closeMenu(true)
+    else void openMenu()
+  })
+  btn.addEventListener('keydown', (event) => {
+    if (menuOpen) return
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === ' ' || event.key === 'Enter') {
+      event.preventDefault()
+      void openMenu()
+    }
+  })
+  menu.addEventListener('keydown', (event) => {
+    const items = options().filter((item) => !item.disabled)
+    if (!items.length) return
+    const index = items.indexOf(document.activeElement)
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      const step = event.key === 'ArrowDown' ? 1 : -1
+      const next = index < 0 ? 0 : (index + step + items.length) % items.length
+      items[next].focus({ preventScroll: true })
+    } else if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault()
+      items[event.key === 'Home' ? 0 : items.length - 1].focus({ preventScroll: true })
+    } else if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      closeMenu(true)
+    } else if (event.key === 'Tab') {
+      closeMenu(false)
+    }
+  })
+  document.addEventListener(
+    'pointerdown',
+    (event) => {
+      if (!menuOpen) return
+      if (menu.contains(event.target) || btn.contains(event.target)) return
+      closeMenu(false)
+    },
+    true,
+  )
+  window.addEventListener('blur', () => closeMenu(false))
+  window.addEventListener('resize', () => {
+    if (menuOpen) placeMenu()
+  })
+  sel.addEventListener('change', sync)
+  new MutationObserver(sync).observe(sel, {
+    attributes: true,
+    attributeFilter: ['hidden', 'data-policy', 'title', 'disabled', 'selected'],
+    childList: true,
+    subtree: true,
+  })
+  sync()
+  return sync
+}
+
+const syncPolicyPicker = installPolicyPicker()
 
 // Reserve enough height in the floating dock for review controls before the
 // first AX capture so review/checking/running never resize or shift the panel.
@@ -1001,6 +1173,7 @@ function configure(settings) {
     $('panelPolicy').value = !canPanelTurbo && activePolicy === 'turbo' ? 'smart' : activePolicy
     $('panelPolicy').dataset.policy = $('panelPolicy').value
     $('panelPolicy').title = askPolicyNote($('panelPolicy').value, { dual: cfg.brain === 'dual' })
+    syncPolicyPicker()
   }
   if (native && model && !model.textOnly) localStorage.setItem('brain', cfg.brain || 'single')
   $('model').title = $('model').textContent
@@ -2517,8 +2690,7 @@ if (native) {
         reserveAxDock()
         return
       }
-      const h = axReservedHeight && !settingsOpen ? Math.max(axReservedHeight, $('dock').offsetHeight) : $('dock').offsetHeight
-      call('layout', h)
+      void syncDesktopLayout()
     }
   }).observe($('dock'))
   new ResizeObserver(fitLaunchPanel).observe(document.querySelector('.launchContent'))
