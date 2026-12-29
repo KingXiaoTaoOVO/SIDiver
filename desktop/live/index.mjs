@@ -18,8 +18,9 @@ export function liveFrameSettings(options) {
   }
 }
 
-export function liveOptions(config, options, nativeImage, capture) {
+export function liveOptions(config, options, nativeImage, capture, tagFrame) {
   const fastest = isFastest(options)
+  const tag = tagFrame ?? ((frame, id, opts) => tagLiveFrame(nativeImage, frame, id, opts))
   if (options.provider === 'qwen') {
     const settings = config.qwenLive
     if (!settings) throw Error('请先配置 DASHSCOPE_API_KEY')
@@ -34,7 +35,7 @@ export function liveOptions(config, options, nativeImage, capture) {
         : frameIntervalMs,
       endpoint: endpoint + '?model=' + encodeURIComponent(model),
       protocol: new QwenRealtime({ inputMode, voice, audioOutput }, capture),
-      tagFrame: (frame, id) => tagLiveFrame(nativeImage, frame, id, { width, height, quality }),
+      tagFrame: (frame, id) => tag(frame, id, { width, height, quality }),
     }
   }
   if (options.provider && options.provider !== 'gemini') throw Error('未知的实时模型')
@@ -45,7 +46,7 @@ export function liveOptions(config, options, nativeImage, capture) {
     apiKey: config.geminiKey,
     model: config.geminiLiveModel,
     frameIntervalMs,
-    tagFrame: (frame, id) => tagLiveFrame(nativeImage, frame, id, tagOptions),
+    tagFrame: (frame, id) => tag(frame, id, tagOptions),
   }
 }
 

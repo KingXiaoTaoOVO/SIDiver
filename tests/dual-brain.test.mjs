@@ -731,19 +731,21 @@ test('dual-brain smart policy runs low-risk click and separately verified type, 
   }
 })
 
-test('dual-brain full-auto without a risk-vote model performs a reviewed click without approval', async () => {
-  // Full-auto dual without a separate risk-vote model still performs a
-  // reviewed click directly (no approval card).
+test('dual-brain full-auto performs routine clicks in one pass without a second reviewer call', async () => {
   {
     const performed = []
     let asked = 0
+    let reviewerCalls = 0
     const session = new Session(
       {
         focusToken: () => 'browser',
         focusName: () => 'Firefox',
         plan(task) {
           task.observe({ hash: String(task.rounds) })
-          task.setReviewer(() => {})
+          task.setReviewer(() => {
+            reviewerCalls++
+            throw Error('两次定位不一致，已点击取消')
+          })
           if (task.rounds === 1) return [{ name: 'click', x: 250, y: 400 }]
           return [{ name: 'done', text: 'Done' }]
         },
@@ -769,6 +771,7 @@ test('dual-brain full-auto without a risk-vote model performs a reviewed click w
     for (let i = 0; i < 80 && !performed.length; i++) await new Promise((r) => setTimeout(r, 10))
     assert.deepEqual(performed.map((a) => a.name), ['click'])
     assert.equal(asked, 0)
+    assert.equal(reviewerCalls, 0)
     await work
   }
 })

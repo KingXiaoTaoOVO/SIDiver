@@ -214,9 +214,13 @@ function responses(plan) {
       invalid({ reason: 'responses:status_' + String(response.status) })
     }
     const output = response?.output ?? [{ type: 'message', content: [{ type: 'output_text', text }] }]
-    const messages = Array.isArray(output)
+    const nonReasoning = Array.isArray(output)
       ? output.filter((o) => !['reasoning', 'reasoning_summary', 'thought'].includes(o?.type))
       : []
+    const nonCommentary = nonReasoning.filter(
+      (o) => !(o?.type === 'message' && o?.phase === 'commentary'),
+    )
+    const messages = nonCommentary.length ? nonCommentary : nonReasoning
     const nonEmptyParts = (content) => {
       const parts =
         typeof content === 'string'

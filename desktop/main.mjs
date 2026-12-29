@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { clearNativeWindowFrame, maintainWindowsPanel, raiseWindowsPanel } from './windows.mjs'
 import { createWindowsInputVerifier } from './windows-input-verifier.mjs'
 import { delay, isAxClick, visibleOnly } from '../src/actions.mjs'
+import { needsVisualCrossCheck } from '../src/safety-floor.mjs'
 import { checkReplan, confirmListSelection, createActionAssessor, createLabelObserver, stepEvidence, decideSpeech, decisionReviewer, expectedEffect, routeSpeech } from './dual-brain.mjs'
 import { buildDeciders, configureExecution, developmentDecisions } from './decision-provider.mjs'
 import { DuplexPreview } from './duplex-preview.mjs'
@@ -48,7 +49,7 @@ import { createVoiceTest } from '../src/voice-test.mjs'
 import { canvasGoal, canvasGoalMet, paletteNames } from '../src/canvas-state.mjs'
 import { Session, defaults } from '../src/session.mjs'
 import { StalePlan } from '../src/planning-turn.mjs'
-import { snapshot, snapshotWithMeta, visualEvidence, compareEvidence, inspectTarget, isTargetStable, selectionPanels, revalidateAction, targetPadding } from './capture.mjs'
+import { snapshot, snapshotWithMeta, visualEvidence, visualEvidenceFromImage, compareEvidence, inspectTarget, isTargetStable, selectionPanels, revalidateAction, targetPadding } from './capture.mjs'
 import {
   canUseAxCollector,
   captureAxPreview,
@@ -83,7 +84,7 @@ import { screenRows, textPlan } from './text-model.mjs'
 import { inspectWalkthroughScreen, nativePlanner as createNativePlanner, supportsAxTree, verifyScreenGoal, visualReviewer } from './native-route.mjs'
 import { parseTutorial, tutorialHelp, tutorialReader } from './tutorials.mjs'
 import { GuidedWalkthrough, isWalkthroughPauseCommand, isWalkthroughRequest, parseWalkthroughRevision, sanitizeWalkthroughProposal } from './walkthrough.mjs'
-import { landmarks, tagLiveFrame } from './landmarks.mjs'
+import { landmarks, tagLiveImage } from './landmarks.mjs'
 import { indexDeepSeek } from './deepseek-vision.mjs'
 import { ControlIndex } from './control-index.mjs'
 import { planWithGoalCheck, requiresSave } from './goal-check.mjs'
@@ -265,6 +266,7 @@ let mic = false,
   liveFrameController = null,
   liveMicPrefs = normalizeMicPrefs({}),
   lastLiveEvidence = null,
+  lastLiveDecoded = null,
   mossFrameTimer = null,
   mossFrameController = null,
   mossFrameBackoffUntil = 0,
@@ -735,7 +737,7 @@ function takeLiveReviewDraft(goal) {
 }
 
 function bindReview(task, frame, earlySignal, plannerFrame = frame) {
-  if (task.config.brain !== 'dual' || task.config.guide) return
+  if (!needsVisualCrossCheck(task.config)) return
   let run = null
   try {
     run = nativePlanner(task.config.modelSlot, selectModel(config, task.config.modelSlot))
@@ -2138,9 +2140,9 @@ const turns = new SpeechTurns({
           turn.flow.stage('preparing')
         }
         const plan = nativePlanner(settings.modelSlot, selectModel(config, settings.modelSlot))
-        const verify = settings.brain === 'dual' &&
+        const verify = needsVisualCrossCheck(settings) &&
           visualReviewer(plan, draft, frame, settings.fastDecision ? undefined : signal, timing)
-        const reviewer = settings.brain === 'dual' && (settings.fastDecision
+        const reviewer = needsVisualCrossCheck(settings) && (settings.fastDecision
           ? decisionReviewer(fastDecider, draft, current.frame, undefined, verify, undefined, signal, timing)
           : verify)
         const request = rolling ? AbortSignal.any([signal, AbortSignal.timeout(2200)]) : signal
@@ -2419,6 +2421,17 @@ function liveRegionKey() {
   return r ? `${r.displayId ?? ''}:${r.x},${r.y},${r.width}x${r.height}` : 'full'
 }
 
+function decodeLiveImage(frame) {
+  if (lastLiveDecoded?.frame === frame) return lastLiveDecoded.image
+  const image = electron.nativeImage.createFromDataURL(frame)
+  lastLiveDecoded = { frame, image }
+  return image
+}
+
+function tagCachedLiveFrame(frame, id, options) {
+  return tagLiveImage(electron.nativeImage, decodeLiveImage(frame), id, options)
+}
+
 function stopLiveFrameLoop() {
   liveFrameLoopGen++
   if (liveFrameTimer) {
@@ -2428,6 +2441,7 @@ function stopLiveFrameLoop() {
   liveFrameController?.abort()
   liveFrameController = null
   lastLiveEvidence = null
+  lastLiveDecoded = null
 }
 
 function stopMossFrameLoop() {
@@ -2502,7 +2516,7 @@ async function captureLiveFrame(force = false) {
     ) {
       evidence = lastLiveEvidence.evidence
     } else {
-      evidence = visualEvidence(electron.nativeImage, frame)
+      evidence = visualEvidenceFromImage(decodeLiveImage(frame))
       lastLiveEvidence = { hash: frameHash, displayId, regionKey, focusToken: afterFocus, evidence }
     }
     return live.sendFrame(frame, {
@@ -2607,13 +2621,11 @@ async function planLiveProposal(task, signal) {
         signal.throwIfAborted()
         decisionScenes.set(task.activity, scene)
       }
-      // Local Live Full Auto is single-pass: the primary planner already sees
-      // the frozen frame and the deterministic safety floor still gates every
-      // sensitive action. Starting a second coordinate reader here doubled
-      // latency and let tiny model-to-model coordinate differences cancel a
-      // valid click before it was ever executed.
-      const localLiveAuto = task.live?.provider === 'local-live' && task.config.askPolicy === 'auto'
-      if (task.config.brain === 'dual' && !task.config.guide && !localLiveAuto) {
+      // Full Auto is single-pass for every live/typed task: the primary planner
+      // already sees the frozen frame and the deterministic safety floor still
+      // gates sensitive actions. A second coordinate reader doubled latency and
+      // let tiny model-to-model coordinate differences cancel a valid click.
+      if (needsVisualCrossCheck(task.config)) {
         bindReview(
           task.live?.provider === 'local-live'
             ? { ...task, config: { ...task.config, fastDecision: false } }
@@ -2703,7 +2715,7 @@ async function startLive(options = {}) {
         voice,
         frameIntervalMs,
         inputSampleRate: LIVE_INPUT_SAMPLE_RATE,
-        tagFrame: (frame, id) => tagLiveFrame(electron.nativeImage, frame, id, tagOptions),
+        tagFrame: (frame, id) => tagCachedLiveFrame(frame, id, tagOptions),
       },
       {
         onState(status) {
@@ -2807,7 +2819,7 @@ async function startLive(options = {}) {
         localOcr: false,
         verifyGoal: false,
       }
-      if (cfg.brain === 'dual' && !cfg.guide && cfg.askPolicy !== 'auto') {
+      if (needsVisualCrossCheck(liveConfig)) {
         try {
           const view = {
             goal: task.goal,
@@ -2867,11 +2879,11 @@ async function startLive(options = {}) {
       // screenshot + target stability before any desktop input, so keep the
       // frozen frame valid long enough for slow vision models.
       maxFrameAgeMs: 20000,
-      tagFrame: (frame, id) => tagLiveFrame(electron.nativeImage, frame, id, tagOptions),
+      tagFrame: (frame, id) => tagCachedLiveFrame(frame, id, tagOptions),
       Socket: LocalLiveSocket,
     }
   } else {
-    settings = liveOptions(config, options, electron.nativeImage, captureLiveFrame)
+    settings = liveOptions(config, options, electron.nativeImage, captureLiveFrame, tagCachedLiveFrame)
   }
   const needsMic = !settings.protocol || settings.protocol.inputMode === 'microphone'
   stopLive('restarting')

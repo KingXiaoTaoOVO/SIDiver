@@ -62,8 +62,7 @@ const digits = [
 ]
 // Live text and video can arrive out of order. Put the observation ID in the
 // JPEG itself, below the captured pixels so no controls are covered.
-export function tagLiveFrame(nativeImage, frame, id, options) {
-  let source = nativeImage.createFromDataURL(frame)
+export function tagLiveImage(nativeImage, source, id, options) {
   const maxScale = options ? 7 : 4
   if (options) {
     const size = source.getSize()
@@ -92,6 +91,10 @@ export function tagLiveFrame(nativeImage, frame, id, options) {
   })
   // toPoint maps 0..1000 to the first and last pixel centers.
   return { image: 'data:image/jpeg;base64,' + image.toJPEG(options?.quality ?? 86).toString('base64'), scaleY: (height + footer - 1) / (height - 1) }
+}
+
+export function tagLiveFrame(nativeImage, frame, id, options) {
+  return tagLiveImage(nativeImage, nativeImage.createFromDataURL(frame), id, options)
 }
 
 export function numberRegions(pixels, width, height, outline = false) {

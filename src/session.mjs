@@ -29,6 +29,8 @@ import {
   isValidAskPolicy,
   matchesVoiceSendRequest,
   needsDraftReview,
+  isFullAutoConfig,
+  needsVisualCrossCheck,
 } from './safety-floor.mjs'
 import { containsSecretOrSensitive, isSameFocusOwner, suggestWorkflow } from './workflows.mjs'
 import { PlanningTurn, StalePlan, untilAbort } from './planning-turn.mjs'
@@ -2032,16 +2034,18 @@ export class Session {
   }
 
   async runTask(task, cfg, previous, parent) {
-    // Local Live already plans against a compact, single-pass vision loop.
-    // Its liveConfig intentionally disables the separate Valen fast-risk
-    // service; mirror that here so approval does not wait on a risk vote that
-    // was never requested and never vetoes a planner click with a second,
-    // slower coordinate pass. Full Auto therefore executes directly after the
-    // planner and the deterministic safety floor; higher-touch policies keep
-    // their explicit review path.
-    if (task.live?.provider === 'local-live') {
+    // Persistent Full Auto is one decisive planner pass for every desktop task
+  // (typed, spoken and local-live). The planner already sees the frozen
+  // screenshot and the unwaivable safety floor still gates every sensitive
+  // action. Disabling the extra risk-vote/coordinate review here removes a
+  // second multi-second model call and prevents tiny model-to-model coordinate
+  // differences from cancelling valid clicks. Higher-touch policies keep their
+  // explicit review path.
+    if (isFullAutoConfig(cfg)) {
+      cfg = { ...cfg, fastDecision: false, brain: 'single' }
+    } else if (task.live?.provider === 'local-live') {
+      // Local Live liveConfig intentionally disables the separate fast-risk service.
       cfg = { ...cfg, fastDecision: false }
-      if (cfg.askPolicy === 'auto') cfg.brain = 'single'
     }
     // Start external preflight under the same cancellation as the input it guards.
     if (task.prepare) {
@@ -2563,7 +2567,7 @@ export class Session {
       }
       // A second model call runs alongside the human decision. It only
       // has veto power. Never release a stale approval after a takeover.
-      const crossCheck = cfg.brain === 'dual' && !task.local && !task.workflow && clicks.has(a.name)
+      const crossCheck = needsVisualCrossCheck(cfg) && !task.local && !task.workflow && clicks.has(a.name)
       if (crossCheck && !task.reviewer) throw Error('视觉核验未完成，已取消点击')
       const checked = (cfg.fastDecision || task.turn?.streaming) && crossCheck
         ? Promise.resolve(task.reviewer(a, signal)).then(() => null, (error) => error)

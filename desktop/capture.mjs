@@ -31,10 +31,9 @@ function panelPixel(bytes, width, height, i) {
   return count >= 6
 }
 
-export function visualEvidence(nativeImage, frame) {
+export function visualEvidenceFromImage(source) {
   try {
-    const source = nativeImage.createFromDataURL(frame)
-    if (source.isEmpty()) return null
+    if (!source || source.isEmpty()) return null
     const size = source.getSize()
     // At 384 px a 12 px label can collapse to a nearly solid patch. Keep
     // enough texture to distinguish a small control from blank space.
@@ -55,6 +54,14 @@ export function visualEvidence(nativeImage, frame) {
     const evidence = Object.freeze({ width, height, sourceWidth: size.width, sourceHeight: size.height })
     features.set(evidence, colors)
     return evidence
+  } catch {
+    return null
+  }
+}
+
+export function visualEvidence(nativeImage, frame) {
+  try {
+    return visualEvidenceFromImage(nativeImage.createFromDataURL(frame))
   } catch {
     return null
   }

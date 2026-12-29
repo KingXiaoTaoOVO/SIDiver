@@ -64,6 +64,19 @@ export function resolveAskPolicy(options = {}, { canSmart = true, canTurbo = fal
   return canSmart && (defaultPolicy === 'auto' || defaultPolicy === 'smart') ? defaultPolicy : 'always'
 }
 
+export function isFullAutoConfig(config) {
+  return config?.askPolicy === 'auto'
+}
+
+// Persistent full-auto is a single decisive model pass: the planner already
+// sees the frozen screenshot and the unwaivable safety floor below still
+// stops sensitive, destructive, payment, publish and auth actions. A second
+// independent vision model must not re-read, delay or veto routine clicks.
+// Higher-touch policies keep their independent target review.
+export function needsVisualCrossCheck(config) {
+  return config?.brain === 'dual' && !config?.guide && !isFullAutoConfig(config)
+}
+
 const TERMINAL_EXACT = new Set([
   'terminal',
   'terminal.app',
@@ -587,8 +600,9 @@ export function evaluateApproval(a, config, ctx = {}) {
     }
   }
 
-  // Dual-brain risk abstention / timeout never auto-runs under askPolicy.
-  const dualUnknownRisk = Boolean(config.fastDecision && ctx.risk === 'unknown')
+  // Dual-brain risk abstention / timeout never auto-runs under askPolicy,
+  // except in persistent full-auto where there is no per-step risk-vote call.
+  const dualUnknownRisk = Boolean(config.fastDecision && ctx.risk === 'unknown' && !isFullAutoConfig(config))
   if (dualUnknownRisk && (explicitPolicy != null || !ctx.groupKeyboard)) {
     return {
       policy,
@@ -670,27 +684,12 @@ export function evaluateApproval(a, config, ctx = {}) {
   // terminals, destructive/payment/publish/auth actions, flagged reviews and
   // explicit message sends still stop for confirmation.
   if (policy === 'auto') {
+    // Persistent full-auto is one decisive pass for every brain setting.
+    // The unwaivable safety floor above still stops sensitive, destructive,
+    // payment/publish/auth actions, flagged reviews and explicit message sends.
     let ok = false
-    if (config.brain === 'dual') {
-      // Dual-brain full-auto: the independent reviewer still vetoes every
-      // click before dispatch (Session.crossCheck). A separate risk-vote model
-      // (fastDecision) is optional for this policy; when present, its low-risk
-      // vote is additionally required. Without it, the deterministic safety
-      // floor above and the verified focus/cross-check gate remain in force.
-      if (config.fastDecision) {
-        if (ctx.risk === 'low') {
-          if (a.name === 'click' || a.name === 'doubleClick' || a.name === 'rightClick') ok = Boolean(ctx.crossCheck)
-          else if (a.name === 'type' || a.name === 'drag' || a.name === 'key') ok = ctx.focus != null
-        }
-      } else if (a.name === 'click' || a.name === 'doubleClick' || a.name === 'rightClick') {
-        ok = Boolean(ctx.crossCheck)
-      } else if (a.name === 'type' || a.name === 'drag' || a.name === 'key') {
-        ok = ctx.focus != null
-      }
-    } else if (config.brain === 'single') {
-      if (a.name === 'click' || a.name === 'doubleClick' || a.name === 'rightClick') ok = true
-      else if (a.name === 'type' || a.name === 'drag' || a.name === 'key') ok = ctx.focus != null
-    }
+    if (a.name === 'click' || a.name === 'doubleClick' || a.name === 'rightClick') ok = true
+    else if (a.name === 'type' || a.name === 'drag' || a.name === 'key') ok = ctx.focus != null
     return {
       policy: 'auto',
       requiresReview: !ok,

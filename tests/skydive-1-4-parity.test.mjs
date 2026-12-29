@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { action } from '../src/actions.mjs'
+import { infer } from '../desktop/vision.mjs'
 import { executionSettings } from '../desktop/native-route.mjs'
 import { DEFAULT_FRAME_INTERVAL_MS, FASTEST_FRAME_INTERVAL_MS, liveFrameSettings, liveOptions } from '../desktop/live/index.mjs'
 import { qwenConfig } from '../desktop/live/config.mjs'
@@ -104,6 +105,51 @@ test('task summaries are localized and never expose sensitive input', () => {
   assert.equal(undoDoneText('zh'), '已撤销上一步操作。')
   assert.equal(undoDoneText('en'), 'Undid the last step.')
   assert.equal(undoDoneText('es'), 'Se deshizo el último paso.')
+})
+
+test('Responses streaming tolerates commentary items, empty parts, and trailing whitespace', async () => {
+  const payload = '{"actions":[{"name":"click","x":120,"y":240}]}'
+  const sse = [
+    { type: 'response.output_text.delta', delta: payload },
+    { type: 'response.output_text.done', text: payload + '\n' },
+    {
+      type: 'response.completed',
+      response: {
+        status: 'completed',
+        output: [
+          { type: 'reasoning', summary: [] },
+          { type: 'message', phase: 'commentary', content: [{ type: 'output_text', text: 'Checking target' }] },
+          {
+            type: 'message',
+            phase: 'final_answer',
+            content: [
+              { type: 'output_text', text: '' },
+              { type: 'output_text', text: payload + '\n' },
+            ],
+          },
+        ],
+      },
+    },
+  ]
+    .map((event) => 'data: ' + JSON.stringify(event) + '\n\n')
+    .join('')
+  const preview = []
+  const actions = await infer(
+    { token: 'test-only', model: 'gpt-6.3-astra', responses: 'https://api.openai.com/v1/responses' },
+    {
+      goal: 'Click the button',
+      config: { desktop: true, speed: 'fast', incremental: true },
+      history: [],
+      memory: [],
+      rounds: 1,
+      onStreamAction: (a) => preview.push(a),
+    },
+    'data:image/jpeg;base64,AAAA',
+    new AbortController().signal,
+    async () => new Response(sse, { headers: { 'Content-Type': 'text/event-stream; charset=utf-8' } }),
+  )
+  assert.deepEqual(actions, [{ name: 'click', x: 120, y: 240 }])
+  assert.deepEqual(preview, actions)
 })
 
 test('annotation palette accepts the added named colors and keeps a safe fallback', () => {

@@ -470,14 +470,14 @@ test('safety floor is unwaivable across always/smart/turbo and handles terminals
   assert.equal(turboSend.requiresReview, false)
   assert.equal(turboSend.safetyFloor, null)
 
-  // Dual-brain full-auto without a separate risk-vote model still auto-runs
-  // routine actions after the independent target reviewer agrees; safety floor
-  // and the missing-reviewer veto remain unchanged.
+  // Dual-brain full auto is a single decisive pass: the planner's own click
+  // must not wait for or be vetoed by a second vision reviewer. Safety floor
+  // and focus requirements remain unchanged.
   const dualAuto = { desktop: true, mode: 'vision', brain: 'dual', askPolicy: 'auto', fastDecision: false }
   const dualClick = action({ name: 'click', x: 120, y: 80 })
+  assert.equal(evaluateApproval(dualClick, dualAuto, { focus: 'app', crossCheck: false }).requiresReview, false)
   assert.equal(evaluateApproval(dualClick, dualAuto, { focus: 'app', crossCheck: true }).requiresReview, false)
-  assert.equal(evaluateApproval(dualClick, dualAuto, { focus: 'app', crossCheck: false }).requiresReview, true)
-  assert.equal(evaluateApproval(dualClick, dualAuto, { focus: 'app', crossCheck: true, observedLabel: 'Delete' }).requiresReview, true)
+  assert.equal(evaluateApproval(dualClick, dualAuto, { focus: 'app', crossCheck: false, observedLabel: 'Delete' }).requiresReview, true)
   assert.equal(evaluateApproval(action({ name: 'type', text: 'draft' }), dualAuto, { focus: 'app' }).requiresReview, false)
   assert.equal(evaluateApproval(action({ name: 'type', text: 'draft' }), dualAuto, { focus: null }).requiresReview, true)
 
