@@ -12,8 +12,6 @@ import { LiveSession, liveFrameSettings, liveOptions, LIVE_INPUT_SAMPLE_RATE, su
 import { LocalLiveProtocol, LocalLiveSocket, warmLocalLiveAsr, waitLocalLiveAsr, closeLocalLiveAsrPool } from './live/providers/local.mjs'
 import { normalizeMicPrefs } from './live/local-voice.mjs'
 
-const LIVE_LOCAL_FRAME_NOTE =
-  '\n\n[Live frame note: the black strip at the bottom of the newest image shows an 8-digit frame ID. Never click, type, mark, or point at that footer. Pace consecutive steps that need no new observation into one batch when safe: click -> primary+a -> type -> enter can ship together; send a second click in a later response, and end the batch before any click that follows typing, scrolling or dragging. Do not include done until the new screen confirms the goal is complete. Speech-to-text can mishear names or homophones: pick the pronunciation-near word that fits the utterance, goal and visible screen; decide small details yourself instead of asking, and only ask when two plausible interpretations would cause an irreversible or hard-to-undo result. In done.text, reply with a short natural spoken sentence (under 25 Chinese characters or 12 English words).]'
 import {
   OpenAiRealtimeSession,
   normalizeOpenAiRealtimeModel,
@@ -2603,13 +2601,26 @@ async function planLiveProposal(task, signal) {
         }
       }
       task.watchFrame(frame, true)
-      if (task.config.fastDecision) {
+      const liveFastDecision = task.config.fastDecision && task.live?.provider !== 'local-live'
+      if (liveFastDecision) {
         const scene = await decisionScene(task, frame, signal)
         signal.throwIfAborted()
         decisionScenes.set(task.activity, scene)
       }
-      if (task.config.brain === 'dual' && !task.config.guide) {
-        bindReview(task, frame, signal)
+      // Local Live Full Auto is single-pass: the primary planner already sees
+      // the frozen frame and the deterministic safety floor still gates every
+      // sensitive action. Starting a second coordinate reader here doubled
+      // latency and let tiny model-to-model coordinate differences cancel a
+      // valid click before it was ever executed.
+      const localLiveAuto = task.live?.provider === 'local-live' && task.config.askPolicy === 'auto'
+      if (task.config.brain === 'dual' && !task.config.guide && !localLiveAuto) {
+        bindReview(
+          task.live?.provider === 'local-live'
+            ? { ...task, config: { ...task.config, fastDecision: false } }
+            : task,
+          frame,
+          signal,
+        )
       }
     }
     const out = live.actions.map((a) => ({ ...a }))
@@ -2796,7 +2807,7 @@ async function startLive(options = {}) {
         localOcr: false,
         verifyGoal: false,
       }
-      if (cfg.brain === 'dual' && !cfg.guide) {
+      if (cfg.brain === 'dual' && !cfg.guide && cfg.askPolicy !== 'auto') {
         try {
           const view = {
             goal: task.goal,
@@ -2814,12 +2825,13 @@ async function startLive(options = {}) {
       }
       return planner(
         {
-          goal: task.goal + LIVE_LOCAL_FRAME_NOTE,
+          goal: task.goal,
           rounds: task.rounds,
           history: task.history,
           memory: [],
           voice: true,
           activity: { route: 'local-live' },
+          live: { provider: 'local-live' },
           config: liveConfig,
         },
         task.image,

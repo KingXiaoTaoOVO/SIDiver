@@ -4452,6 +4452,62 @@ test('Live proposal StalePlan fails terminally as target_changed instead of retr
   }
 })
 
+test('Local Live Full Auto executes the planner click directly without waiting on a second reviewer or risk vote', async () => {
+  for (const policy of ['auto', 'always']) {
+    const outcomes = []
+    let reviewerCalled = false
+    let planConfig
+    const { session, actions, states } = harness(
+      {
+        focusToken: () => 'app',
+        async plan(task) {
+          planConfig = task.config
+          task.setReviewer(async () => { reviewerCalled = true })
+          await task.observeAfterInput(async () => 'screen-' + task.rounds, String)
+          task.watchFrame('screen-' + task.rounds)
+          return task.rounds === 1 ? [{ name: 'click', x: 420, y: 360 }] : [done]
+        },
+      },
+      {
+        desktop: true,
+        mode: 'vision',
+        askPolicy: policy,
+        brain: 'dual',
+        fastDecision: true,
+        quick: false,
+      },
+    )
+    const work = session.submit('点击设置', {
+      voice: true,
+      live: { provider: 'local-live', actions: [{ name: 'click', x: 420, y: 360 }], settle: (outcome) => outcomes.push(outcome) },
+    })
+    if (policy !== 'auto') {
+      // Higher-touch policies keep their explicit review boundary.
+      await tick()
+      assert.equal(session.state.phase, 'review')
+      session.review(session.state.id, true, 'approve')
+    }
+    await work
+    if (policy === 'auto') {
+      assert.equal(planConfig.fastDecision, false)
+      assert.equal(planConfig.brain, 'single')
+      assert.equal(reviewerCalled, false)
+      assert.deepEqual(actions.map((a) => a.name), ['click'])
+      assert.equal(states.some((s) => s.phase === 'review'), false)
+      assert.equal(outcomes[0].status, 'executed')
+    } else {
+      assert.equal(planConfig.fastDecision, false)
+      assert.equal(reviewerCalled, true)
+      assert.deepEqual(actions.map((a) => a.name), ['click'])
+      assert.equal(outcomes[0].status, 'executed')
+    }
+    // The persistent session config stays Dual so the UI and the next typed
+    // task keep the user's selected mode.
+    assert.equal(session.config.brain, 'dual')
+    assert.equal(session.config.fastDecision, true)
+  }
+})
+
 test('a released voice hold only preserves typing recovery if text may have been sent', async () => {
   for (const uncertain of [false, true]) {
     let attempts = 0

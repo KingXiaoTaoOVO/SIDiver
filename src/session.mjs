@@ -2032,6 +2032,17 @@ export class Session {
   }
 
   async runTask(task, cfg, previous, parent) {
+    // Local Live already plans against a compact, single-pass vision loop.
+    // Its liveConfig intentionally disables the separate Valen fast-risk
+    // service; mirror that here so approval does not wait on a risk vote that
+    // was never requested and never vetoes a planner click with a second,
+    // slower coordinate pass. Full Auto therefore executes directly after the
+    // planner and the deterministic safety floor; higher-touch policies keep
+    // their explicit review path.
+    if (task.live?.provider === 'local-live') {
+      cfg = { ...cfg, fastDecision: false }
+      if (cfg.askPolicy === 'auto') cfg.brain = 'single'
+    }
     // Start external preflight under the same cancellation as the input it guards.
     if (task.prepare) {
       await untilAbort(task.prepare(parent), parent)

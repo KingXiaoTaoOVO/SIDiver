@@ -278,8 +278,8 @@ test('deferred checks wait for a proposal and allow only one matching normalized
     [mark, mark],
     [mark, done, done],
     [mark, click],
-    [{ ...mark, x: click.x - 25 }],
-    [{ ...mark, y: click.y + 19 }],
+    [{ ...mark, x: click.x - 57 }],
+    [{ ...mark, y: click.y + 43 }],
     [{ ...mark, x: 431.1 }],
   ]) {
     const check = visualReviewer(async () => result, task, image)
@@ -287,6 +287,24 @@ test('deferred checks wait for a proposal and allow only one matching normalized
   }
   const edge = visualReviewer(async () => [{ ...mark, x: 0 }], task, image)
   await assert.rejects(edge({ ...click, x: -1 }, signal), /定位不一致/)
+})
+
+test('full-auto reviewer tolerates sampler noise and marks anywhere inside a sized control', async () => {
+  const auto = { ...task, config: { ...desktop, brain: 'dual', askPolicy: 'auto' } }
+  for (const result of [
+    [{ ...mark, x: click.x + 72, y: click.y - 56 }],
+    [{ ...mark, x: click.x - 72, y: click.y + 56 }, done],
+  ]) {
+    const check = visualReviewer(async () => result, auto, image)
+    await check(click, signal)
+  }
+  for (const result of [[{ ...mark, x: click.x + 73 }], [{ ...mark, y: click.y + 57 }]]) {
+    const check = visualReviewer(async () => result, auto, image)
+    await assert.rejects(check(click, signal), /定位不一致/)
+  }
+  const wide = { name: 'click', x: 500, y: 400, width: 180, height: 90 }
+  const check = visualReviewer(async () => [{ name: 'mark', x: 585, y: 444 }], auto, image)
+  await check(wide, signal)
 })
 
 test('failed parallel reads never retry or disclose errors, and timeout vetoes even a late match', async (t) => {

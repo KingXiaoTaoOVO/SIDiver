@@ -173,11 +173,12 @@ export function executionSettings(options, config, textVerifier = false, fastDec
 async function readTarget(plan, task, image, signal) {
   signal.throwIfAborted()
   const unit = voiceLabel(task.goal)
+  const footer = task.live?.provider === 'local-live' ? ' Ignore the black frame-ID strip at the bottom edge.' : ''
   const goal =
-    unit?.gesture === 'click' && !unit.desired
+    (unit?.gesture === 'click' && !unit.desired
       ? 'Mark ' + unit.label
       : 'Mark only the center of the next click target for this goal. If unclear, answer done. Goal: ' +
-        (typeof task.goal === 'string' ? task.goal : JSON.stringify(task.goal))
+        (typeof task.goal === 'string' ? task.goal : JSON.stringify(task.goal))) + footer
   const read = {
     goal,
     latestRevision: task.goal?.revisions?.at(-1),
@@ -226,13 +227,36 @@ export function visualReviewer(plan, task, image, earlySignal, timing) {
     signal.throwIfAborted()
     if (!Array.isArray(result)) throw Error('视觉核验未完成，已取消点击')
     const [point, ...tail] = result
+    if (task.landmarks) {
+      if (
+        point?.name !== 'mark' ||
+        tail.length > 1 ||
+        tail.some((a) => a.name !== 'done') ||
+        ![point.x, point.y, click.x, click.y].every((n) => Number.isInteger(n) && n >= 0 && n <= 1000) ||
+        point.x !== click.x ||
+        point.y !== click.y
+      )
+        throw Error('两次定位不一致，已取消点击')
+      return
+    }
+    // Independent vision models aim at the same control from different
+    // prompts, so a few normalised units of sampling noise are expected.
+    // Give row/toggle-sized controls room for that noise instead of
+    // treating a near-center reading as a veto. Explicitly sized actions also
+    // accept any mark within the control box (plus a small margin).
+    const width = Number(click.width) > 0 ? Math.ceil(click.width / 2) + 16 : 0
+    const height = Number(click.height) > 0 ? Math.ceil(click.height / 2) + 12 : 0
+    const baseX = task.config?.askPolicy === 'auto' ? 72 : 56
+    const baseY = task.config?.askPolicy === 'auto' ? 56 : 42
+    const tolX = Math.max(baseX, width)
+    const tolY = Math.max(baseY, height)
     if (
       point?.name !== 'mark' ||
       tail.length > 1 ||
       tail.some((a) => a.name !== 'done') ||
       ![point.x, point.y, click.x, click.y].every((n) => Number.isInteger(n) && n >= 0 && n <= 1000) ||
-      Math.abs(point.x - click.x) > (task.landmarks ? 0 : 24) ||
-      Math.abs(point.y - click.y) > (task.landmarks ? 0 : 18)
+      Math.abs(point.x - click.x) > tolX ||
+      Math.abs(point.y - click.y) > tolY
     )
       throw Error('两次定位不一致，已取消点击')
   }

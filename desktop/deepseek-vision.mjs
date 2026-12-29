@@ -1,6 +1,6 @@
 import { parseResult } from '../src/actions.mjs'
 import { planDeadline, requestPlan, StreamError } from './action-stream.mjs'
-import { goalReviewInstructions, instructions, messagingInstructions, requestText, reviewerInstructions, systemInstructions, walkthroughInstructions, withScreenshotCoordinates } from './vision.mjs'
+import { instructions, localLiveInstructions, messagingInstructions, plannerInstructions, requestText, systemInstructions, withScreenshotCoordinates } from './vision.mjs'
 import { enforceVerification, verifyOnly, verifyPrompt, voiceDraft, voiceIntent } from './voice-intent.mjs'
 
 // Use a smaller action vocabulary only for a complete, bounded one-step
@@ -36,9 +36,10 @@ function query(task, indexing) {
     const alignment = ' Match the exact words inside a purple rectangle. Read the number attached to the top edge of that rectangle. Ignore separately outlined icons and partial matches.'
     return { prompt: task.streamTag ? prompt + alignment : prompt, text, limit: 40 }
   }
-  if (task.walkthrough) return { prompt: walkthroughInstructions, text: requestText(task), limit: 384 }
-  if (task.verifyingGoal) return { prompt: goalReviewInstructions, text: requestText(task), limit: 128 }
-  if (task.reviewing) return { prompt: reviewerInstructions, text: requestText(task), limit: 112 }
+  if (task.walkthrough || task.verifyingGoal || task.reviewing) {
+    const limit = task.walkthrough ? 384 : task.verifyingGoal ? 128 : 112
+    return { prompt: plannerInstructions(task), text: requestText(task), limit }
+  }
   if (verifyOnly(task)) {
     return {
       prompt: instructions + '\n' + verifyPrompt,
@@ -54,7 +55,7 @@ function query(task, indexing) {
     !task.config.instructions &&
     (task.unit || voiceDraft(task.goal))
   return {
-    prompt: systemInstructions(direct ? directInstructions : instructions, task),
+    prompt: systemInstructions(task.live?.provider === 'local-live' ? localLiveInstructions : direct ? directInstructions : instructions, task),
     text,
     limit: direct ? 256 : 1400,
   }

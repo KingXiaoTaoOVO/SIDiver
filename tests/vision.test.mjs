@@ -254,6 +254,22 @@ test('requestText keeps short history verbatim and compacts long histories clean
   assert.equal(goalReq.earlierActionsSummary, undefined)
 })
 
+test('Local Live uses a compact footer-aware planner prompt and keeps reviewer footer wording', async () => {
+  const { plannerInstructions, localLiveInstructions, instructions } = await import('../desktop/vision.mjs')
+  const live = {
+    ...task,
+    goal: '点击设置',
+    live: { provider: 'local-live' },
+    config: { ...defaults, desktop: true, mode: 'vision' },
+  }
+  assert.equal(plannerInstructions(live), localLiveInstructions)
+  assert.ok(localLiveInstructions.length < instructions.length * 0.6, 'Local Live prompt must stay compact')
+  assert.match(localLiveInstructions, /ONE grounded UI interaction/)
+  assert.match(localLiveInstructions, /never click, mark, type or point there/)
+  assert.match(localLiveInstructions, /messageReview/)
+  assert.match(plannerInstructions({ ...live, reviewing: true }), /Ignore the black frame-ID strip at the bottom edge/)
+})
+
 test('planner instructions restrict review reasons to sensitive changes and steer retry notes to note', async () => {
   const { instructions } = await import('../desktop/vision.mjs')
   assert.match(instructions, /Only include a short "review" reason/)
