@@ -26,6 +26,9 @@ jobs:
       - name: Download verified offline Mandarin/English speech pack
         shell: pwsh
         run: node tools/voice-install.mjs --target "$env:RUNNER_TEMP\voice-pack"
+      - name: Install NSIS
+        shell: pwsh
+        run: choco install nsis --no-progress -y
       - name: Build Windows installer and portable zip
         shell: pwsh
         run: node tools/build-sidiver-windows.mjs --with-voice "$env:RUNNER_TEMP\voice-pack"
