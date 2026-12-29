@@ -1,0 +1,40 @@
+name: SIDiver Windows Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish GitHub Release and latest.json'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Build and publish SIDiver Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Download verified offline Mandarin/English speech pack
+        shell: pwsh
+        run: node tools/voice-install.mjs --target "$env:RUNNER_TEMP\voice-pack"
+      - name: Build Windows installer and portable zip
+        shell: pwsh
+        run: node tools/build-sidiver-windows.mjs --with-voice "$env:RUNNER_TEMP\voice-pack"
+      - name: Run live-control regression tests
+        shell: pwsh
+        run: node --test tests/session.test.mjs tests/native-route.test.mjs tests/vision.test.mjs tests/local-live.test.mjs tests/local-live-voice.test.mjs tests/dual-brain.test.mjs tests/actions.test.mjs tests/gemini-live.test.mjs
+      - name: Publish GitHub Release and updater manifest
+        if: ${{ inputs.publish }}
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node tools/publish-release.mjs --publish --notes-file docs/releases/v1.9.24.md
